@@ -517,3 +517,24 @@ it('speaks the language the application speaks', function () {
 
     livewire(MediaGrid::class)->assertSee(__('mediator::media.types.all'))->assertSee('Усі файли');
 });
+
+it('hides a file a Gate before hook denies from the wall and from picking', function () {
+    $secret = libraryFile('secret');
+    $plain = libraryFile('plain');
+
+    Gate::before(fn ($user, string $ability, array $arguments) => $ability === 'view' && ($arguments[0] ?? null) instanceof Media && $arguments[0]->name === 'secret' ? false : null);
+
+    livewire(MediaGrid::class)
+        ->assertSee('plain')
+        ->assertDontSee('secret')
+        ->call('open', $secret->id)
+        ->assertSet('openId', null);
+
+    livewire(MediaGrid::class, ['picking' => true, 'many' => true])
+        ->call('choose', $secret->id)
+        ->assertNotDispatched('media-chosen')
+        ->call('toggle', $secret->id)
+        ->assertSet('chosen', [])
+        ->call('toggle', $plain->id)
+        ->assertSet('chosen', [$plain->id]);
+});

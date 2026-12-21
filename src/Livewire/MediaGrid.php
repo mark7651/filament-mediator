@@ -15,9 +15,7 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 use Mediator\Mediator;
 use Mediator\Models\Media;
-use Mediator\Policies\MediaPolicy;
 use Mediator\Uploads\Upload;
-use ReflectionMethod;
 use Spatie\Image\Exceptions\CouldNotLoadImage;
 
 class MediaGrid extends Component
@@ -314,24 +312,7 @@ class MediaGrid extends Component
      */
     private function seen(Builder $query): Collection
     {
-        return $this->restricted()
-            ? $query->get()->filter(fn (Media $file): bool => $this->mayBeSeen($file))->values()
-            : $query->get();
-    }
-
-    private function restricted(): bool
-    {
-        $policy = Gate::getPolicyFor(Mediator::model());
-
-        if ($policy === null) {
-            return false;
-        }
-
-        if (! method_exists($policy, 'view')) {
-            return true;
-        }
-
-        return (new ReflectionMethod($policy, 'view'))->getDeclaringClass()->getName() !== MediaPolicy::class;
+        return $query->get()->filter(fn (Media $file): bool => $this->mayBeSeen($file))->values();
     }
 
     private function take(TemporaryUploadedFile $file, ?Media $standingIn = null): ?Media
@@ -362,14 +343,9 @@ class MediaGrid extends Component
 
     public function render(): View
     {
-        if ($this->restricted()) {
-            $all = $this->seen($this->query());
-            $wall = $all->slice($this->from, $this->shown)->values();
-            $total = $all->count();
-        } else {
-            $wall = $this->query()->skip($this->from)->take($this->shown)->get();
-            $total = $wall->count() < $this->shown ? 0 : $this->query()->count();
-        }
+        $all = $this->seen($this->query());
+        $wall = $all->slice($this->from, $this->shown)->values();
+        $total = $all->count();
 
         $left = $wall->count() < $this->shown
             ? 0
