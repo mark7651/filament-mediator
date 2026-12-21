@@ -50,7 +50,7 @@ class Upload
      */
     public static function rules(array $takes = []): array
     {
-        return ['file', self::ofAKindTaken($takes), self::withinItsCeiling()];
+        return ['file', self::ofAKindTaken($takes), self::withinItsCeiling(), self::withinItsPixels()];
     }
 
     public static function store(UploadedFile $file): Media
@@ -58,7 +58,7 @@ class Upload
         self::refuseUnlessTaken($file);
 
         [$source, $extension] = self::prepared($file);
-        [$width, $height] = self::measure($source);
+        [$width, $height] = self::measure($source, (string) $file->getMimeType());
 
         config()->set('media-library.max_file_size', self::ceiling((string) $file->getMimeType()));
 
@@ -82,7 +82,7 @@ class Upload
         self::refuseUnlessTaken($new);
 
         [$source, $extension] = self::prepared($new);
-        [$width, $height] = self::measure($source);
+        [$width, $height] = self::measure($source, (string) $new->getMimeType());
 
         $disk = Storage::disk($media->disk);
         $directory = dirname($media->getPathRelativeToRoot());
@@ -162,7 +162,7 @@ class Upload
         }
 
         if (in_array($type, self::redrawable(), strict: true)) {
-            return self::redrawn($path, $type, $extension);
+            return self::withoutMetadata(...self::redrawn($path, $type, $extension), original: $path);
         }
 
         return [$path, $extension];
@@ -184,7 +184,7 @@ class Upload
         $target = config()->get('mediator.pictures.redraw');
         $target = is_string($target) && $target !== '' ? $target : $extension;
         $longest = config()->integer('mediator.pictures.longest_side');
-        [$width, $height] = self::measure($path);
+        [$width, $height] = self::measure($path, $type);
 
         $asItIs = $target === $extension
             && max($width ?? 0, $height ?? 0) <= $longest
@@ -211,6 +211,33 @@ class Upload
         }
 
         return [$drawn, $target];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private static function withoutMetadata(string $path, string $extension, string $original): array
+    {
+        $bytes = (string) file_get_contents($path);
+        $clean = ImageMetadata::stripped($bytes, self::mimeOf($extension));
+
+        if ($clean === $bytes) {
+            return [$path, $extension];
+        }
+
+        $cleaned = (string) tempnam(sys_get_temp_dir(), 'mediator');
+        file_put_contents($cleaned, $clean);
+
+        if ($path !== $original) {
+            @unlink($path);
+        }
+
+        return [$cleaned, $extension];
+    }
+
+    private static function mimeOf(string $extension): string
+    {
+        return (string) array_search($extension, self::types(), strict: true);
     }
 
     private static function liesOnItsSide(string $path): bool
@@ -262,6 +289,30 @@ class Upload
         };
     }
 
+    private static function withinItsPixels(): Closure
+    {
+        return function (string $attribute, mixed $file, Closure $fail): void {
+            if (! $file instanceof UploadedFile || ! in_array((string) $file->getMimeType(), self::redrawable(), strict: true)) {
+                return;
+            }
+
+            $size = @getimagesize((string) $file->getRealPath());
+            $name = $file->getClientOriginalName();
+
+            if ($size === false || $size[0] < 1 || $size[1] < 1) {
+                $fail(__('mediator::media.refused.broken', ['name' => $name]));
+
+                return;
+            }
+
+            $limit = config()->integer('mediator.pictures.max_pixels');
+
+            if ($limit < $size[0] * $size[1]) {
+                $fail(__('mediator::media.refused.pixels', ['name' => $name, 'limit' => round($limit / 1_000_000, 1)]));
+            }
+        };
+    }
+
     private static function withinItsCeiling(): Closure
     {
         return function (string $attribute, mixed $file, Closure $fail): void {
@@ -283,7 +334,7 @@ class Upload
     /**
      * @return array{0: int|null, 1: int|null}
      */
-    private static function measure(string $path): array
+    private static function measure(string $path, string $type): array
     {
         $size = @getimagesize($path);
 
@@ -291,7 +342,11 @@ class Upload
             return [$size[0], $size[1]];
         }
 
-        $drawing = (string) file_get_contents($path);
+        if ($type !== 'image/svg+xml') {
+            return [null, null];
+        }
+
+        $drawing = (string) file_get_contents($path, length: 64 * 1024);
 
         return [self::stated($drawing, 'width'), self::stated($drawing, 'height')];
     }

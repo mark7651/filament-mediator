@@ -48,6 +48,7 @@ return [
         'longest_side' => 2560,
         'quality' => 82,
         'redraw' => null,
+        'max_pixels' => 50_000_000,
     ],
 
     'conversions' => [

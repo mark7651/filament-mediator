@@ -19,6 +19,7 @@ return [
     'refused' => [
         'type' => 'The library does not take files of this kind.',
         'weight' => 'The file :name is heavier than :limit MB.',
+        'pixels' => 'The image :name has more than :limit megapixels.',
         'broken' => 'The file :name is broken: the image could not be read.',
     ],
     'deleted' => 'Files deleted: :count',

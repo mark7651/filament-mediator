@@ -2,6 +2,7 @@
 
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Mediator\Models\Media;
 use Mediator\Uploads\Upload;
 
@@ -25,6 +26,8 @@ function drawnImage(string $kind, int $width, int $height, ?int $orientation = n
     };
     $bytes = (string) ob_get_clean();
     imagedestroy($canvas);
+
+    $bytes = preg_replace('/\xFF\xFE\x00;CREATOR.{50}/s', '', $bytes, 1);
 
     if ($orientation !== null) {
         $tiff = "II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00".pack('v', $orientation)."\x00\x00\x00\x00\x00\x00";
@@ -144,4 +147,126 @@ it('prepares a replacement the same way and keeps the id', function () {
     expect($replaced->id)->toBe($media->id)
         ->and([$replaced->width, $replaced->height])->toBe([320, 400])
         ->and(leftovers())->toBe($before);
+});
+
+function withGps(UploadedFile $photo): UploadedFile
+{
+    $bytes = (string) file_get_contents($photo->getRealPath());
+    $payload = "Exif\x00\x00II*\x00\x08\x00\x00\x00\x00\x00GPS-LAT-48.8584-LON-2.2945";
+    $xmp = "http://ns.adobe.com/xap/1.0/\x00<x:xmpmeta>GPS-XMP-MARK</x:xmpmeta>";
+    $bytes = substr($bytes, 0, 2)
+        ."\xFF\xE1".pack('n', strlen($payload) + 2).$payload
+        ."\xFF\xE1".pack('n', strlen($xmp) + 2).$xmp
+        .substr($bytes, 2);
+    file_put_contents($photo->getRealPath(), $bytes);
+
+    return $photo;
+}
+
+it('strips location and other metadata from an image it keeps as it is, without touching the pixels', function () {
+    $plain = drawnImage('jpeg', 800, 600);
+    $pixels = (string) file_get_contents($plain->getRealPath());
+    $tagged = withGps($plain);
+
+    $media = Upload::store($tagged);
+    $stored = bytesOnDisk($media);
+
+    expect($stored)->not->toContain('GPS-LAT')
+        ->and($stored)->not->toContain('GPS-XMP-MARK')
+        ->and($stored)->toBe($pixels);
+});
+
+it('strips metadata from a png and a webp as well', function () {
+    foreach (['png' => "eXIf\x00\x00GPS-LAT", 'webp' => 'EXIF'] as $kind => $mark) {
+        $image = drawnImage($kind, 400, 300);
+        $bytes = (string) file_get_contents($image->getRealPath());
+
+        if ($kind === 'png') {
+            $chunk = 'GPS-LAT-48.8584';
+            $extra = pack('N', strlen($chunk)).'tEXt'.$chunk.pack('N', crc32('tEXt'.$chunk));
+            $bytes = substr($bytes, 0, 33).$extra.substr($bytes, 33);
+        } else {
+            $chunk = 'GPS-LAT-48.8584';
+            $extra = 'EXIF'.pack('V', strlen($chunk) + 1).$chunk."\x00";
+            $bytes = substr($bytes, 0, 4).pack('V', strlen($bytes) - 8 + strlen($extra)).substr($bytes, 8).$extra;
+        }
+
+        file_put_contents($image->getRealPath(), $bytes);
+
+        $stored = bytesOnDisk(Upload::store($image));
+
+        expect($stored)->not->toContain('GPS-LAT-48.8584')
+            ->and(getimagesizefromstring($stored))->not->toBeFalse();
+    }
+});
+
+it('strips metadata from an image it redraws', function () {
+    config()->set('mediator.pictures.longest_side', 300);
+
+    $stored = bytesOnDisk(Upload::store(withGps(drawnImage('jpeg', 900, 600))));
+
+    expect($stored)->not->toContain('GPS-LAT')
+        ->and(getimagesizefromstring($stored)[0])->toBe(300);
+});
+
+it('reads no sides out of a file that is not an image, whatever it says', function () {
+    $path = tempnam(sys_get_temp_dir(), 'fixture').'.pdf';
+    file_put_contents($path, "%PDF-1.4\n".'<svg width="640" height="480">'.str_repeat('x', 300 * 1024));
+
+    $media = Upload::store(new UploadedFile($path, 'sheet.pdf', 'application/pdf', null, true));
+
+    expect($media->custom_properties)->not->toHaveKey('width')
+        ->and($media->custom_properties)->not->toHaveKey('height');
+});
+
+it('reads the sides of a drawing from its start only', function () {
+    $path = tempnam(sys_get_temp_dir(), 'fixture').'.svg';
+    file_put_contents($path, '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"><rect width="1" height="1"/>'.str_repeat('<!-- x -->', 20000).'</svg>');
+
+    $media = Upload::store(new UploadedFile($path, 'sign.svg', 'image/svg+xml', null, true));
+
+    expect([$media->width, $media->height])->toBe([640, 480]);
+});
+
+function refusedWith(Closure $upload): string
+{
+    try {
+        $upload();
+    } catch (ValidationException $e) {
+        return $e->validator->errors()->first('file');
+    }
+
+    return '';
+}
+
+it('refuses an image with more pixels than the limit before decoding it', function () {
+    config()->set('mediator.pictures.max_pixels', 100_000);
+    $before = leftovers();
+
+    $message = refusedWith(fn () => Upload::store(drawnImage('jpeg', 400, 300)));
+
+    expect($message)->toBe(__('mediator::media.refused.pixels', ['name' => 'shot.jpeg', 'limit' => 0.1]))
+        ->and(Media::query()->count())->toBe(0)
+        ->and(leftovers())->toBe($before);
+});
+
+it('takes an image at the pixel limit', function () {
+    config()->set('mediator.pictures.max_pixels', 120_000);
+
+    expect(Upload::store(drawnImage('jpeg', 400, 300)))->toBeInstanceOf(Media::class);
+});
+
+it('has a default pixel limit of fifty megapixels', function () {
+    expect(config('mediator.pictures.max_pixels'))->toBe(50_000_000);
+});
+
+it('refuses a raster image whose header gives no sides', function () {
+    $image = drawnImage('png', 40, 30);
+    $bytes = (string) file_get_contents($image->getRealPath());
+    $path = $image->getRealPath();
+    file_put_contents($path, substr($bytes, 0, 16)."\x00\x00\x00\x00".substr($bytes, 20));
+
+    $message = refusedWith(fn () => Upload::store(new UploadedFile($path, 'flat.png', 'image/png', null, true)));
+
+    expect($message)->toBe(__('mediator::media.refused.broken', ['name' => 'flat.png']));
 });
