@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] An EXIF-rotated JPEG is stored upright, with sides read off the stored file
 - [ ] An image larger than the longest side is scaled down at the configured quality

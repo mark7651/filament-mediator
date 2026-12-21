@@ -13,8 +13,11 @@ use Mediator\Mediator;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
 use RuntimeException;
+use Spatie\Image\Enums\Fit;
+use Spatie\Image\Image;
 use Spatie\MediaLibrary\Conversions\FileManipulator;
 use Spatie\MediaLibrary\MediaCollections\Models\Media as SpatieMedia;
+use Throwable;
 
 class Upload
 {
@@ -47,7 +50,7 @@ class Upload
      */
     public static function rules(array $takes = []): array
     {
-        return ['file', self::ofAKindTaken($takes), self::withinItsCeiling()];
+        return ['file', self::ofAKindTaken($takes), self::withinItsCeiling(), self::withinItsPixels()];
     }
 
     public static function store(UploadedFile $file): Media
@@ -55,19 +58,21 @@ class Upload
         self::refuseUnlessTaken($file);
 
         [$source, $extension] = self::prepared($file);
-        [$width, $height] = self::measure($source);
+        [$width, $height] = self::measure($source, (string) $file->getMimeType());
 
         config()->set('media-library.max_file_size', self::ceiling((string) $file->getMimeType()));
 
-        $stored = MediaLibrary::current()
-            ->addMedia($source)
-            ->preservingOriginal()
-            ->usingName(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME))
-            ->usingFileName(Str::uuid()->toString().'.'.$extension)
-            ->withCustomProperties(array_filter(['width' => $width, 'height' => $height], fn (?int $side): bool => $side !== null))
-            ->toMediaCollection(MediaLibrary::COLLECTION, self::disk());
-
-        self::cleanUp($source, $file);
+        try {
+            $stored = MediaLibrary::current()
+                ->addMedia($source)
+                ->preservingOriginal()
+                ->usingName(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME))
+                ->usingFileName(Str::uuid()->toString().'.'.$extension)
+                ->withCustomProperties(array_filter(['width' => $width, 'height' => $height], fn (?int $side): bool => $side !== null))
+                ->toMediaCollection(MediaLibrary::COLLECTION, self::disk());
+        } finally {
+            self::cleanUp($source, $file);
+        }
 
         return self::filled(self::ours($stored), $file);
     }
@@ -77,14 +82,19 @@ class Upload
         self::refuseUnlessTaken($new);
 
         [$source, $extension] = self::prepared($new);
-        [$width, $height] = self::measure($source);
+        [$width, $height] = self::measure($source, (string) $new->getMimeType());
 
         $disk = Storage::disk($media->disk);
         $directory = dirname($media->getPathRelativeToRoot());
         $gone = $media->getPathRelativeToRoot();
         $name = Str::uuid()->toString().'.'.$extension;
 
-        $disk->putFileAs($directory, new File($source), $name);
+        try {
+            $disk->putFileAs($directory, new File($source), $name);
+        } finally {
+            self::cleanUp($source, $new);
+        }
+
         $disk->delete($gone);
         $disk->deleteDirectory($directory.'/conversions');
 
@@ -99,8 +109,6 @@ class Upload
             'custom_properties' => $properties,
             'generated_conversions' => [],
         ])->save();
-
-        self::cleanUp($source, $new);
 
         app(FileManipulator::class)->createDerivedFiles($media);
 
@@ -153,7 +161,94 @@ class Upload
             return [self::withoutScripts($path), $extension];
         }
 
+        if (in_array($type, self::redrawable(), strict: true)) {
+            return self::withoutMetadata(...self::redrawn($path, $type, $extension), original: $path);
+        }
+
         return [$path, $extension];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function redrawable(): array
+    {
+        return ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private static function redrawn(string $path, string $type, string $extension): array
+    {
+        $target = config()->get('mediator.pictures.redraw');
+        $target = is_string($target) && $target !== '' ? $target : $extension;
+        $longest = config()->integer('mediator.pictures.longest_side');
+        [$width, $height] = self::measure($path, $type);
+
+        $asItIs = $target === $extension
+            && max($width ?? 0, $height ?? 0) <= $longest
+            && ! self::liesOnItsSide($path);
+
+        if ($asItIs) {
+            return [$path, $extension];
+        }
+
+        $drawn = (string) tempnam(sys_get_temp_dir(), 'mediator');
+        @unlink($drawn);
+        $drawn .= '.'.$target;
+
+        try {
+            Image::useImageDriver(config()->string('media-library.image_driver'))
+                ->loadFile($path)
+                ->fit(Fit::Max, $longest, $longest)
+                ->quality(config()->integer('mediator.pictures.quality'))
+                ->save($drawn);
+        } catch (Throwable $e) {
+            @unlink($drawn);
+
+            throw $e;
+        }
+
+        return [$drawn, $target];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private static function withoutMetadata(string $path, string $extension, string $original): array
+    {
+        $bytes = (string) file_get_contents($path);
+        $clean = ImageMetadata::stripped($bytes, self::mimeOf($extension));
+
+        if ($clean === $bytes) {
+            return [$path, $extension];
+        }
+
+        $cleaned = (string) tempnam(sys_get_temp_dir(), 'mediator');
+        file_put_contents($cleaned, $clean);
+
+        if ($path !== $original) {
+            @unlink($path);
+        }
+
+        return [$cleaned, $extension];
+    }
+
+    private static function mimeOf(string $extension): string
+    {
+        return (string) array_search($extension, self::types(), strict: true);
+    }
+
+    private static function liesOnItsSide(string $path): bool
+    {
+        if (! function_exists('exif_read_data')) {
+            return false;
+        }
+
+        $exif = @exif_read_data($path);
+
+        return is_array($exif) && (int) ($exif['Orientation'] ?? 1) > 1;
     }
 
     private static function cleanUp(string $source, UploadedFile $file): void
@@ -194,6 +289,30 @@ class Upload
         };
     }
 
+    private static function withinItsPixels(): Closure
+    {
+        return function (string $attribute, mixed $file, Closure $fail): void {
+            if (! $file instanceof UploadedFile || ! in_array((string) $file->getMimeType(), self::redrawable(), strict: true)) {
+                return;
+            }
+
+            $size = @getimagesize((string) $file->getRealPath());
+            $name = $file->getClientOriginalName();
+
+            if ($size === false || $size[0] < 1 || $size[1] < 1) {
+                $fail(__('mediator::media.refused.broken', ['name' => $name]));
+
+                return;
+            }
+
+            $limit = config()->integer('mediator.pictures.max_pixels');
+
+            if ($limit < $size[0] * $size[1]) {
+                $fail(__('mediator::media.refused.pixels', ['name' => $name, 'limit' => round($limit / 1_000_000, 1)]));
+            }
+        };
+    }
+
     private static function withinItsCeiling(): Closure
     {
         return function (string $attribute, mixed $file, Closure $fail): void {
@@ -215,7 +334,7 @@ class Upload
     /**
      * @return array{0: int|null, 1: int|null}
      */
-    private static function measure(string $path): array
+    private static function measure(string $path, string $type): array
     {
         $size = @getimagesize($path);
 
@@ -223,7 +342,11 @@ class Upload
             return [$size[0], $size[1]];
         }
 
-        $drawing = (string) file_get_contents($path);
+        if ($type !== 'image/svg+xml') {
+            return [null, null];
+        }
+
+        $drawing = (string) file_get_contents($path, length: 64 * 1024);
 
         return [self::stated($drawing, 'width'), self::stated($drawing, 'height')];
     }
