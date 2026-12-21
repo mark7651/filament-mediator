@@ -17,6 +17,8 @@ return [
     'copied' => 'The address is copied',
     'replaced' => 'The file is replaced',
     'refused' => [
+        'in_use' => 'The file :name is used and was not deleted.',
+        'skipped' => 'Used files left in place: :count',
         'type' => 'The library does not take files of this kind.',
         'weight' => 'The file :name is heavier than :limit MB.',
         'pixels' => 'The image :name has more than :limit megapixels.',

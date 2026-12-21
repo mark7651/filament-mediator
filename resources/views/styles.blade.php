@@ -499,6 +499,30 @@
         color: var(--gray-400);
     }
 
+    .media-places {
+        display: grid;
+        gap: 0.25rem;
+        margin-top: 0.5rem;
+        font-size: 0.8125rem;
+    }
+
+    .media-places__place {
+        display: flex;
+        gap: 0.5rem;
+        align-items: baseline;
+    }
+
+    .media-places__kind {
+        flex: none;
+        font-size: 0.6875rem;
+        color: var(--gray-500);
+    }
+
+    .media-places__name--way {
+        color: var(--primary-600);
+        text-decoration: underline;
+    }
+
 
 
 
