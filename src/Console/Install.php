@@ -1,0 +1,35 @@
+<?php
+
+namespace Mediator\Console;
+
+use Illuminate\Console\Command;
+use Illuminate\Filesystem\Filesystem;
+
+class Install extends Command
+{
+    protected $signature = 'mediator:install';
+
+    protected $description = 'Publish the config and the migrations of the media library';
+
+    public function handle(Filesystem $files): int
+    {
+        $this->callSilently('vendor:publish', ['--tag' => 'mediator-config']);
+
+        if (! $this->published($files, 'create_mediator_libraries_table')) {
+            $this->callSilently('vendor:publish', ['--tag' => 'mediator-migrations']);
+        }
+
+        if (! $this->published($files, 'create_media_table')) {
+            $this->callSilently('vendor:publish', ['--tag' => 'medialibrary-migrations']);
+        }
+
+        $this->components->info('Published. Run php artisan migrate when you are ready.');
+
+        return self::SUCCESS;
+    }
+
+    private function published(Filesystem $files, string $name): bool
+    {
+        return $files->glob(database_path('migrations/*_'.$name.'.php')) !== [];
+    }
+}

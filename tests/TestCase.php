@@ -15,10 +15,12 @@ use Filament\Tables\TablesServiceProvider;
 use Filament\Widgets\WidgetsServiceProvider;
 use Livewire\LivewireServiceProvider;
 use Mediator\MediatorServiceProvider;
+use Mediator\Models\Media;
 use Mediator\Tests\Fixtures\PanelProvider;
 use Mediator\Tests\Fixtures\Person;
 use Orchestra\Testbench\TestCase as Orchestra;
 use RyanChandler\BladeCaptureDirective\BladeCaptureDirectiveServiceProvider;
+use Spatie\MediaLibrary\MediaLibraryServiceProvider;
 
 abstract class TestCase extends Orchestra
 {
@@ -37,6 +39,8 @@ abstract class TestCase extends Orchestra
     protected function defineDatabaseMigrations(): void
     {
         $this->loadMigrationsFrom(dirname(__DIR__).'/database/migrations');
+
+        (include dirname(__DIR__).'/vendor/spatie/laravel-medialibrary/database/migrations/create_media_table.php.stub')->up();
     }
 
     /**
@@ -67,6 +71,7 @@ abstract class TestCase extends Orchestra
             WidgetsServiceProvider::class,
             LivewireServiceProvider::class,
             BladeCaptureDirectiveServiceProvider::class,
+            MediaLibraryServiceProvider::class,
             MediatorServiceProvider::class,
             PanelProvider::class,
         ];
@@ -76,6 +81,7 @@ abstract class TestCase extends Orchestra
     {
         $app['config']->set('database.default', 'testing');
         $app['config']->set('auth.providers.users.model', Person::class);
+        $app['config']->set('media-library.media_model', Media::class);
         $app['config']->set('view.paths', [
             ...$app['config']->get('view.paths', []),
             __DIR__.'/Fixtures/views',

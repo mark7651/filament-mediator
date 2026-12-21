@@ -1,30 +1,20 @@
 <?php
 
-use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\ValidationException;
 use Mediator\Mediator;
+use Mediator\Models\Media;
+use Mediator\Models\MediaLibrary;
 use Mediator\Uploads\Upload;
 
 beforeEach(function () {
     Storage::fake('public');
 
     config()->set('mediator.disk', 'public');
-    config()->set('mediator.thumbnails.cache', storage_path('framework/testing/thumbnails'));
 });
 
-afterEach(function () {
-    File::deleteDirectory(storage_path('framework/testing/thumbnails'));
-});
-
-/**
- * A jpeg of the given size lying in a temporary file, handed over the way a
- * browser hands one over.
- */
-function photograph(int $width = 1200, int $height = 900, ?int $orientation = null): UploadedFile
+function photograph(int $width = 1200, int $height = 900, string $name = 'Знімок (1).jpg'): UploadedFile
 {
     $canvas = imagecreatetruecolor($width, $height);
     imagefilledrectangle($canvas, 0, 0, $width - 1, $height - 1, imagecolorallocate($canvas, 200, 60, 40));
@@ -34,23 +24,10 @@ function photograph(int $width = 1200, int $height = 900, ?int $orientation = nu
     $bytes = (string) ob_get_clean();
     imagedestroy($canvas);
 
-    if ($orientation !== null) {
-        // The note a camera leaves about the way it was held: a big endian
-        // tiff header holding one field, spliced in as the first segment
-        // after the start of the file.
-        $tiff = "MM\0\x2a".pack('N', 8).pack('n', 1)
-            .pack('n', 0x0112).pack('n', 3).pack('N', 1).pack('n', $orientation)."\0\0"
-            .pack('N', 0);
-
-        $segment = "\xFF\xE1".pack('n', strlen($tiff) + 8)."Exif\0\0".$tiff;
-
-        $bytes = "\xFF\xD8".$segment.substr($bytes, 2);
-    }
-
     $path = tempnam(sys_get_temp_dir(), 'mediator').'.jpg';
     file_put_contents($path, $bytes);
 
-    return new UploadedFile($path, 'Знімок (1).jpg', 'image/jpeg', null, true);
+    return new UploadedFile($path, $name, 'image/jpeg', null, true);
 }
 
 function markup(string $svg): UploadedFile
@@ -61,32 +38,76 @@ function markup(string $svg): UploadedFile
     return new UploadedFile($path, 'a-sign.svg', 'image/svg+xml', null, true);
 }
 
-it('lays a photograph on the disk as webp, under a name of its own', function () {
+function refusal(Closure $upload): string
+{
+    try {
+        $upload();
+    } catch (ValidationException $e) {
+        return $e->validator->errors()->first('file');
+    }
+
+    return '';
+}
+
+it('stores a file as a media row of the one library, in one collection', function () {
     $file = Upload::store(photograph());
+    Upload::store(photograph());
 
-    expect($file->ext)->toBe('webp')
-        ->and($file->type)->toBe('image/webp')
-        ->and($file->path)->toEndWith('.webp')
-        ->and($file->title)->toBe('Знімок (1)')
-        ->and($file->name)->not->toContain('Знімок')
-        ->and(Storage::disk('public')->exists($file->path))->toBeTrue()
-        ->and($file->directory)->toBe('media/'.now()->format('Y/m'));
+    expect($file)->toBeInstanceOf(Media::class)
+        ->and($file->model_type)->toBe(MediaLibrary::class)
+        ->and($file->collection_name)->toBe('files')
+        ->and(MediaLibrary::query()->count())->toBe(1)
+        ->and(Media::query()->count())->toBe(2)
+        ->and(Storage::disk('public')->exists($file->getPathRelativeToRoot()))->toBeTrue()
+        ->and($file->getPathRelativeToRoot())->toStartWith('media/'.now()->format('Y/m').'/'.$file->id.'/');
 });
 
-it('lays a photograph the way the camera was held, not the way it was written', function () {
-    $file = Upload::store(photograph(width: 400, height: 200, orientation: 6));
+it('gives the url, sides and a readable name of the file it stored', function () {
+    $file = Upload::store(photograph(1200, 900));
 
-    expect($file->width)->toBe(200)
-        ->and($file->height)->toBe(400);
+    expect($file->url)->toBe(Storage::disk('public')->url($file->getPathRelativeToRoot()))
+        ->and($file->width)->toBe(1200)
+        ->and($file->height)->toBe(900)
+        ->and($file->prettyName)->toBe('Знімок (1)')
+        ->and($file->file_name)->not->toContain('Знімок');
 });
 
-it('brings a picture wider than the library keeps down to that width', function () {
-    config()->set('mediator.pictures.longest_side', 100);
+it('draws the conversions the config names and links them', function () {
+    $file = Upload::store(photograph(1200, 900));
 
-    $file = Upload::store(photograph(width: 300, height: 200));
+    expect($file->hasGeneratedConversion('thumbnail'))->toBeTrue()
+        ->and($file->hasGeneratedConversion('large'))->toBeTrue()
+        ->and($file->hasGeneratedConversion('webp'))->toBeTrue()
+        ->and($file->thumbnailUrl)->toBe($file->getUrl('thumbnail'))
+        ->and($file->largeUrl)->toBe($file->getUrl('large'))
+        ->and($file->thumbnailUrl)->not->toBe($file->url);
+});
 
-    expect($file->width)->toBe(100)
-        ->and($file->height)->toBe(67);
+it('links the file itself where it has no conversions', function () {
+    $file = Upload::store(UploadedFile::fake()->create('dohovir.pdf', 20, 'application/pdf'));
+
+    expect($file->thumbnailUrl)->toBe($file->url)
+        ->and($file->largeUrl)->toBe($file->url)
+        ->and($file->width)->toBeNull();
+});
+
+it('turns away a file of a kind the library does not hold', function () {
+    config()->set('mediator.types', ['image/png' => 'png']);
+
+    $message = refusal(fn () => Upload::store(photograph()));
+
+    expect($message)->toBe(__('mediator::media.refused.type'))
+        ->and(Media::query()->count())->toBe(0);
+});
+
+it('turns away a file heavier than its ceiling, naming the file and the limit', function () {
+    config()->set('mediator.ceilings.image', 1024 * 1024);
+
+    $big = UploadedFile::fake()->image('velyke.jpg', 4000, 4000)->size(2048);
+
+    expect(refusal(fn () => Upload::store($big)))
+        ->toBe(__('mediator::media.refused.weight', ['name' => 'velyke.jpg', 'limit' => 1]))
+        ->and(Media::query()->count())->toBe(0);
 });
 
 it('takes the script out of a drawing before it reaches the disk', function () {
@@ -98,98 +119,56 @@ it('takes the script out of a drawing before it reaches the disk', function () {
         </svg>
         SVG));
 
-    $written = (string) Storage::disk('public')->get($file->path);
+    $written = (string) Storage::disk('public')->get($file->getPathRelativeToRoot());
 
-    expect($file->ext)->toBe('svg')
+    expect($file->file_name)->toEndWith('.svg')
         ->and($written)->not->toContain('script')
         ->and($written)->not->toContain('onclick')
         ->and($written)->toContain('circle');
 });
 
-it('turns away a file heavier than the library holds, saying which and by how much', function () {
-    config()->set('mediator.ceilings.image', 1024);
+it('replaces the file behind a media row without changing its id', function () {
+    $file = Upload::store(photograph(1200, 900));
+    $was = $file->getPathRelativeToRoot();
 
-    $check = Validator::make(['file' => photograph()], ['file' => Upload::rules()]);
-
-    expect($check->fails())->toBeTrue()
-        ->and($check->errors()->first('file'))->toContain('Знімок (1).jpg');
-
-    config()->set('mediator.ceilings.image', 10 * 1024 * 1024);
-
-    expect(Validator::make(['file' => photograph()], ['file' => Upload::rules()])->fails())->toBeFalse();
-});
-
-it('replaces the file behind a record without moving the record', function () {
-    $file = Upload::store(photograph());
-
-    $was = $file->path;
-    $drawn = $file->thumbnailUrl;
-
-    $this->get($drawn)->assertOk();
-
-    $folder = storage_path('framework/testing/thumbnails/public/'.$was);
-
-    expect(File::isDirectory($folder))->toBeTrue();
-
-    $again = Upload::replace($file->fresh(), photograph(width: 300, height: 300));
+    $again = Upload::replace($file->fresh(), photograph(300, 300));
 
     expect($again->id)->toBe($file->id)
-        ->and($again->path)->not->toBe($was)
-        ->and($again->title)->toBe($file->title)
+        ->and($again->getPathRelativeToRoot())->not->toBe($was)
         ->and(Storage::disk('public')->exists($was))->toBeFalse()
-        ->and(File::isDirectory($folder))->toBeFalse();
+        ->and(Storage::disk('public')->exists($again->getPathRelativeToRoot()))->toBeTrue()
+        ->and($again->width)->toBe(300)
+        ->and($again->prettyName)->toBe('Знімок (1)')
+        ->and($again->hasGeneratedConversion('thumbnail'))->toBeTrue()
+        ->and(Media::query()->count())->toBe(1);
 });
 
-it('takes the file off the disk when the record of it goes', function () {
+it('refuses a replacement of a kind the library does not hold and keeps the old file', function () {
     $file = Upload::store(photograph());
-    $path = $file->path;
+    config()->set('mediator.types', ['image/png' => 'png']);
 
-    $file->delete();
+    refusal(fn () => Upload::replace($file->fresh(), photograph()));
 
-    expect(Storage::disk('public')->exists($path))->toBeFalse();
+    expect(Storage::disk('public')->exists($file->getPathRelativeToRoot()))->toBeTrue();
 });
 
-it('writes into the row of a new file what the project says of it', function () {
-    Schema::table('media', function (Blueprint $table): void {
-        $table->string('account')->nullable();
-        $table->string('came_from')->nullable();
-    });
+it('writes what the project says into the row of a new file', function () {
+    Mediator::filling(fn (array $said, UploadedFile $file): array => ['order_column' => 77]);
 
-    Mediator::filling(fn (array $said, UploadedFile $file): array => [
-        'account' => 'zoria',
-        'came_from' => $file->getClientOriginalName(),
-        // What the library said of the file is handed over as well, so the
-        // project can answer with something read off it.
-        'title' => strtoupper((string) $said['ext']),
-    ]);
-
-    $file = Upload::store(photograph(40, 30));
-
-    expect($file->getAttribute('account'))->toBe('zoria')
-        ->and($file->getAttribute('came_from'))->toBe('Знімок (1).jpg')
-        ->and($file->title)->toBe('WEBP')
-        ->and($file->width)->toBe(40);
+    expect(Upload::store(photograph())->order_column)->toBe(77);
 });
 
-it('asks the project again when a new picture goes behind a record that stands', function () {
-    Schema::table('media', function (Blueprint $table): void {
-        $table->unsignedInteger('longest')->nullable();
-    });
+it('shows a project only the files of the library, narrowed as it says', function () {
+    Upload::store(photograph(name: 'persha.jpg'));
+    Upload::store(photograph(name: 'druha.jpg'));
 
-    Mediator::filling(fn (array $said): array => ['longest' => max((int) $said['width'], (int) $said['height'])]);
+    $other = MediaLibrary::query()->create();
+    $other->addMedia(photograph()->getRealPath())->preservingOriginal()->toMediaCollection('elsewhere', 'public');
 
-    $file = Upload::store(photograph(40, 30));
+    expect(Mediator::query()->count())->toBe(2);
 
-    expect($file->getAttribute('longest'))->toBe(40);
+    Mediator::scope(fn ($files) => $files->where('name', 'persha'));
 
-    Upload::replace($file, photograph(20, 60));
-
-    expect($file->refresh()->getAttribute('longest'))->toBe(60);
-});
-
-it('writes a row of the library the same way where the project says nothing', function () {
-    $file = Upload::store(photograph(40, 30));
-
-    expect($file->title)->toBe('Знімок (1)')
-        ->and($file->type)->toBe('image/webp');
+    expect(Mediator::query()->pluck('name')->all())->toBe(['persha'])
+        ->and(Mediator::unscoped()->count())->toBe(2);
 });

@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Contracts\Auth\Access\Gate as GateContract;
 use Illuminate\Support\Facades\Gate;
 use Mediator\MediatorServiceProvider;
 use Mediator\Models\Media;
@@ -21,17 +22,19 @@ it('leaves the policy of the project where the project has one', function () {
 
     (new MediatorServiceProvider(app()))->defaultPolicy();
 
-    $file = Media::query()->create([
-        'disk' => 'public',
-        'directory' => 'media/2026/08',
-        'visibility' => 'public',
-        'name' => 'a-picture',
-        'path' => 'media/2026/08/a-picture.webp',
-        'type' => 'image/webp',
-        'ext' => 'webp',
-    ]);
+    $file = new Media;
 
     expect(Gate::getPolicyFor(Media::class))->toBeInstanceOf(ClosedPolicy::class)
         ->and(Gate::forUser(new Person)->allows('viewAny', Media::class))->toBeTrue()
         ->and(Gate::forUser(new Person)->allows('delete', $file))->toBeFalse();
+});
+
+it('puts in place the policy the config names', function () {
+    app()->forgetInstance(GateContract::class);
+    Gate::clearResolvedInstances();
+    config()->set('mediator.policy', ClosedPolicy::class);
+
+    (new MediatorServiceProvider(app()))->defaultPolicy();
+
+    expect(Gate::forUser(new Person)->allows('deleteAny', Media::class))->toBeFalse();
 });
