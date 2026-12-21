@@ -163,6 +163,14 @@
                     @endforeach
                 </x-filament::input.select>
             </x-filament::input.wrapper>
+
+            <x-filament::button
+                :color="$unused ? 'primary' : 'gray'"
+                :icon="$unused ? 'heroicon-m-check' : 'heroicon-m-funnel'"
+                wire:click="$toggle('unused')"
+            >
+                {{ __('mediator::media.unused') }}
+            </x-filament::button>
         @endif
 
         <div class="media__deeds">
@@ -368,6 +376,10 @@
                         <p class="media-details__note">
                             {{ __('mediator::media.taken', ['when' => $open->created_at?->format('d.m.Y H:i')]) }}
                         </p>
+
+                        <p class="media-details__note">{{ trans_choice('mediator::media.standing', $places->count(), ['count' => $places->count()]) }}</p>
+
+                        @include('mediator::places', ['places' => $places])
                     </div>
 
                     <div class="media-details__deeds">
@@ -428,8 +440,12 @@
             <x-slot name="heading">{{ __('mediator::media.delete.heading') }}</x-slot>
 
             <x-slot name="description">
-                {{ __('mediator::media.delete.description') }}
+                {{ $places->isNotEmpty()
+                    ? trans_choice('mediator::media.delete.in_use', $places->count(), ['count' => $places->count()])
+                    : __('mediator::media.delete.description') }}
             </x-slot>
+
+            @include('mediator::places', ['places' => $places])
 
             <x-slot name="footerActions">
                 <x-filament::button

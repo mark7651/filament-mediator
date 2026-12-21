@@ -58,5 +58,9 @@
 
             {{ \Illuminate\Support\Number::fileSize((int) $file->size, precision: 1) }}
         </p>
+
+        @if (! $picking)
+            <p class="media-card__facts">{{ trans_choice('mediator::media.standing', (int) $file->places_count, ['count' => (int) $file->places_count]) }}</p>
+        @endif
     </div>
 </div>

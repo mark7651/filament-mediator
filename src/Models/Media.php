@@ -3,10 +3,19 @@
 namespace Mediator\Models;
 
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Spatie\MediaLibrary\MediaCollections\Models\Media as SpatieMedia;
 
 class Media extends SpatieMedia
 {
+    /**
+     * @return HasMany<Place, $this>
+     */
+    public function places(): HasMany
+    {
+        return $this->hasMany(Place::class, 'media_id');
+    }
+
     protected function url(): Attribute
     {
         return Attribute::get(fn (): string => $this->getUrl())->shouldCache();

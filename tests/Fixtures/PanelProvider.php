@@ -18,6 +18,7 @@ class PanelProvider extends FilamentPanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->resources([ArticleResource::class])
             ->plugin(
                 MediatorPlugin::make()
                     ->navigationGroup(fn (): string => __('Settings'))

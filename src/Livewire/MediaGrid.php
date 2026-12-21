@@ -15,6 +15,7 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 use Mediator\Mediator;
 use Mediator\Models\Media;
+use Mediator\Models\Place;
 use Mediator\Uploads\Upload;
 use Spatie\Image\Exceptions\CouldNotLoadImage;
 
@@ -29,6 +30,8 @@ class MediaGrid extends Component
     public string $search = '';
 
     public ?string $type = null;
+
+    public bool $unused = false;
 
     #[Locked]
     public int $shown = 0;
@@ -92,6 +95,11 @@ class MediaGrid extends Component
     }
 
     public function updatedType(): void
+    {
+        $this->reopen();
+    }
+
+    public function updatedUnused(): void
     {
         $this->reopen();
     }
@@ -182,6 +190,12 @@ class MediaGrid extends Component
 
         Gate::authorize('delete', $file);
 
+        if ($file->places()->exists()) {
+            $this->refuseUsed($file);
+
+            return;
+        }
+
         $file->delete();
 
         $this->forget($id);
@@ -191,7 +205,7 @@ class MediaGrid extends Component
 
     public function deleteChosen(): void
     {
-        $files = $this->seen(Mediator::query()->whereKey($this->chosen));
+        $files = $this->seen(Mediator::query()->whereKey($this->chosen)->withCount('places'));
 
         if ($files->isEmpty()) {
             return;
@@ -201,12 +215,35 @@ class MediaGrid extends Component
 
         $files->each(fn (Media $file) => Gate::authorize('delete', $file));
 
-        $files->each(function (Media $file): void {
+        [$used, $free] = $files->partition(fn (Media $file): bool => $file->places_count > 0);
+
+        $free->each(function (Media $file): void {
             $file->delete();
             $this->forget((int) $file->id);
         });
 
-        Notification::make()->success()->title(__('mediator::media.deleted', ['count' => $files->count()]))->send();
+        if ($free->isNotEmpty()) {
+            Notification::make()->success()->title(__('mediator::media.deleted', ['count' => $free->count()]))->send();
+        }
+
+        if ($used->isNotEmpty()) {
+            Notification::make()
+                ->warning()
+                ->title(__('mediator::media.refused.skipped', ['count' => $used->count()]))
+                ->body($used->map(fn (Media $file): string => $file->prettyName)->implode(', '))
+                ->send();
+        }
+    }
+
+    private function refuseUsed(Media $file): void
+    {
+        $places = $file->places()->with('holder')->get();
+
+        Notification::make()
+            ->danger()
+            ->title(__('mediator::media.refused.in_use', ['name' => $file->prettyName]))
+            ->body($places->map(fn (Place $place): string => trim($place->kind().' '.$place->label()))->implode(', '))
+            ->send();
     }
 
     public function toggle(int $id): void
@@ -351,15 +388,17 @@ class MediaGrid extends Component
             ? 0
             : max($total - $this->from - $wall->count(), 0);
         $growing = $this->shown < $this->ceiling();
+        $open = $this->openId === null ? null : $this->file($this->openId);
 
         return view('mediator::library', [
             'wall' => $wall,
             'left' => $left,
             'growing' => $growing,
             'coming' => $growing ? min($this->step(), $left) : 0,
-            'open' => $this->openId === null ? null : $this->file($this->openId),
+            'open' => $open,
+            'places' => $open?->places()->with('holder')->get()->filter(fn (Place $place): bool => $place->holder !== null)->values() ?? collect(),
             'canDelete' => Gate::allows('deleteAny', Mediator::model()),
-            'narrowed' => $this->search !== '' || filled($this->type) || $this->from > 0,
+            'narrowed' => $this->search !== '' || filled($this->type) || $this->unused || $this->from > 0,
         ]);
     }
 
@@ -376,6 +415,8 @@ class MediaGrid extends Component
             })
             ->when($this->takes !== [], fn (Builder $query): Builder => $query->whereIn('mime_type', $this->takes))
             ->when(filled($this->type), fn (Builder $query): Builder => $this->ofType($query))
+            ->when($this->unused, fn (Builder $query): Builder => $query->whereDoesntHave('places'))
+            ->withCount('places')
             ->orderByDesc('id');
     }
 
