@@ -4,7 +4,7 @@
 
 **Blocked by:** 03
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Places table: file, holding record (polymorphic), field name, order; no orphan rows when a file is deleted at the database level
 - [ ] Picker field for one or several files, limited to kinds of file, keeping order, with remove
