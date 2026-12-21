@@ -13,6 +13,8 @@ use Filament\Schemas\SchemasServiceProvider;
 use Filament\Support\SupportServiceProvider;
 use Filament\Tables\TablesServiceProvider;
 use Filament\Widgets\WidgetsServiceProvider;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Schema;
 use Livewire\LivewireServiceProvider;
 use Mediator\MediatorServiceProvider;
 use Mediator\Models\Media;
@@ -38,9 +40,19 @@ abstract class TestCase extends Orchestra
      */
     protected function defineDatabaseMigrations(): void
     {
+        (include dirname(__DIR__).'/vendor/spatie/laravel-medialibrary/database/migrations/create_media_table.php.stub')->up();
+
         $this->loadMigrationsFrom(dirname(__DIR__).'/database/migrations');
 
-        (include dirname(__DIR__).'/vendor/spatie/laravel-medialibrary/database/migrations/create_media_table.php.stub')->up();
+        Schema::create('articles', function (Blueprint $table): void {
+            $table->id();
+            $table->string('title')->nullable();
+            $table->softDeletes();
+        });
+
+        Schema::create('notes', function (Blueprint $table): void {
+            $table->id();
+        });
     }
 
     /**
@@ -80,6 +92,7 @@ abstract class TestCase extends Orchestra
     protected function defineEnvironment($app): void
     {
         $app['config']->set('database.default', 'testing');
+        $app['config']->set('database.connections.testing.foreign_key_constraints', true);
         $app['config']->set('auth.providers.users.model', Person::class);
         $app['config']->set('media-library.media_model', Media::class);
         $app['config']->set('view.paths', [

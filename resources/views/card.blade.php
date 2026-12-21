@@ -17,7 +17,7 @@
     x-on:focus="roving = $el.dataset.file"
     role="button"
     tabindex="{{ $loop->first ? 0 : -1 }}"
-    x-bind:tabindex="tabbable('{{ $file->id }}')"
+    x-bind:tabindex="tabbable(@js($file->id))"
 >
     <div class="media-card__frame">
         @if (str_starts_with($type, 'image/'))
@@ -42,7 +42,7 @@
             class="media-card__box"
             wire:click.stop="toggle({{ $file->id }})"
             tabindex="{{ $loop->first ? 0 : -1 }}"
-            x-bind:tabindex="tabbable('{{ $file->id }}')"
+            x-bind:tabindex="tabbable(@js($file->id))"
             @checked($ticked)
         >
         @svg('heroicon-m-check', 'media-card__check')

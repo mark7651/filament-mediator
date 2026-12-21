@@ -1,0 +1,255 @@
+<?php
+
+namespace Mediator\Filament\Forms;
+
+use Closure;
+use Filament\Actions\Action;
+use Filament\Forms\Components\Field;
+use Filament\Support\Components\Attributes\ExposedLivewireMethod;
+use Filament\Support\Enums\Width;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\Gate;
+use Mediator\Concerns\HasMediatorFiles;
+use Mediator\Mediator;
+use Mediator\Models\Media;
+use Mediator\Uploads\Upload;
+
+class MediaField extends Field
+{
+    protected string $view = 'mediator::field';
+
+    /**
+     * @var list<string>
+     */
+    protected array $takes = [];
+
+    protected bool|Closure $multiple = false;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->dehydrated(false);
+
+        $this->registerActions([
+            fn (MediaField $field): Action => $field->getChooseAction(),
+            fn (MediaField $field): Action => $field->getClearAction(),
+        ]);
+
+        $this->loadStateFromRelationshipsUsing(static function (MediaField $field, ?Model $record): void {
+            if ($record === null || ! in_array(HasMediatorFiles::class, class_uses_recursive($record), true)) {
+                return;
+            }
+
+            $ids = $record->files($field->getName())->pluck('id')->all();
+
+            $field->state($field->isMultiple() ? $ids : ($ids[0] ?? null));
+        });
+
+        $this->afterStateHydrated(static function (MediaField $field, mixed $state): void {
+            $field->state($field->isMultiple() ? $field->standing($state) : (blank($state) || is_array($state) ? null : $state));
+        });
+
+        $this->saveRelationshipsUsing(static function (MediaField $field, Model $record): void {
+            if (! $field->mayLook()) {
+                return;
+            }
+
+            $placed = $record->places()->where('field', $field->getName())->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
+            $allowed = array_map(fn (Media $file): int => (int) $file->getKey(), $field->allowed($field->standing($field->getState())));
+
+            $ids = array_values(array_filter(
+                array_map('intval', $field->standing($field->getState())),
+                fn (int $id): bool => in_array($id, $placed, true) || in_array($id, $allowed, true),
+            ));
+
+            $record->syncFiles($field->getName(), $field->isMultiple() ? $ids : array_slice($ids, 0, 1));
+        });
+    }
+
+    /**
+     * @param  list<string>  $kinds
+     */
+    public function takes(array $kinds): static
+    {
+        $this->takes = $kinds;
+
+        return $this;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function getTakes(): array
+    {
+        return $this->takes === [] ? Upload::takes() : $this->takes;
+    }
+
+    public function multiple(bool|Closure $condition = true): static
+    {
+        $this->multiple = $condition;
+
+        return $this;
+    }
+
+    public function isMultiple(): bool
+    {
+        return (bool) $this->evaluate($this->multiple);
+    }
+
+    public function mayLook(): bool
+    {
+        return Gate::allows('viewAny', Mediator::model());
+    }
+
+    /**
+     * @return list<int|string>
+     */
+    public function standing(mixed $state): array
+    {
+        return array_values(array_filter(
+            is_array($state) ? $state : [$state],
+            fn (mixed $id): bool => (is_int($id) || is_string($id)) && filled($id),
+        ));
+    }
+
+    public function getChosen(): ?Media
+    {
+        return $this->getChosenMany()[0] ?? null;
+    }
+
+    /**
+     * @return list<Media>
+     */
+    public function getChosenMany(): array
+    {
+        if (! $this->mayLook()) {
+            return [];
+        }
+
+        $ids = $this->standing($this->getState());
+
+        if ($ids === []) {
+            return [];
+        }
+
+        $files = Mediator::query()->whereKey($ids)->get()
+            ->filter(fn (Media $file): bool => Mediator::mayView($file))
+            ->keyBy(fn (Media $file): string => (string) $file->getKey());
+
+        return array_values(array_filter(array_map(
+            fn (int|string $id): ?Media => $files->get((string) $id),
+            $ids,
+        )));
+    }
+
+    /**
+     * @param  array<int, int|string>|null  $ids
+     */
+    #[ExposedLivewireMethod]
+    public function chosen(int|string|null $id = null, ?array $ids = null): void
+    {
+        if (! $this->mayLook() || $this->isDisabled()) {
+            return;
+        }
+
+        $files = $this->allowed($ids ?? ($id === null ? [] : [$id]));
+
+        if ($files === []) {
+            return;
+        }
+
+        if (! $this->isMultiple()) {
+            $this->state($files[0]->getKey());
+
+            return;
+        }
+
+        $chosen = array_map(fn (Media $file): int|string => $file->getKey(), $files);
+
+        $this->state(array_values(array_unique([...$this->standing($this->getState()), ...$chosen])));
+    }
+
+    #[ExposedLivewireMethod]
+    public function remove(int|string $id): void
+    {
+        if (! $this->mayLook() || $this->isDisabled()) {
+            return;
+        }
+
+        $this->state(array_values(array_filter(
+            $this->standing($this->getState()),
+            fn (int|string $one): bool => (string) $one !== (string) $id,
+        )));
+    }
+
+    /**
+     * @param  array<int, mixed>  $said
+     * @return list<Media>
+     */
+    public function allowed(array $said): array
+    {
+        $ids = $this->standing($said);
+
+        if ($ids === [] || ! $this->mayLook()) {
+            return [];
+        }
+
+        $files = Mediator::query()
+            ->whereKey($ids)
+            ->whereIn('mime_type', $this->getTakes())
+            ->get()
+            ->filter(fn (Media $file): bool => Mediator::mayView($file))
+            ->keyBy(fn (Media $file): string => (string) $file->getKey());
+
+        return array_values(array_filter(array_map(
+            fn (int|string $id): ?Media => $files->get((string) $id),
+            $ids,
+        )));
+    }
+
+    public function getChooseAction(): Action
+    {
+        return Action::make('choose')
+            ->label(fn (MediaField $component): string => match (true) {
+                $component->isMultiple() => __('mediator::media.field.add'),
+                $component->getChosen() === null => __('mediator::media.field.choose'),
+                default => __('mediator::media.field.change'),
+            })
+            ->icon(Heroicon::Photo)
+            ->button()
+            ->color('gray')
+            ->authorize(fn (MediaField $component): bool => $component->mayLook())
+            ->hidden(fn (MediaField $component): bool => $component->isDisabled())
+            ->modalHeading(__('mediator::media.plural_title'))
+            ->modalSubmitAction(false)
+            ->modalCancelAction(false)
+            ->modalWidth(Width::SevenExtraLarge)
+            ->modalContent(fn (MediaField $component): View => view('mediator::field-library', [
+                'key' => $component->getKey(),
+                'takes' => $component->getTakes(),
+                'many' => $component->isMultiple(),
+            ]));
+    }
+
+    public function getClearAction(): Action
+    {
+        return Action::make('clear')
+            ->label(fn (MediaField $component): string => $component->isMultiple()
+                ? __('mediator::media.field.clear_many')
+                : __('mediator::media.field.clear'))
+            ->icon(Heroicon::XMark)
+            ->color('gray')
+            ->iconButton()
+            ->tooltip(fn (MediaField $component): string => $component->isMultiple()
+                ? __('mediator::media.field.clear_many')
+                : __('mediator::media.field.clear'))
+            ->authorize(fn (MediaField $component): bool => $component->mayLook())
+            ->hidden(fn (MediaField $component): bool => $component->isDisabled())
+            ->action(function (MediaField $component): void {
+                $component->state($component->isMultiple() ? [] : null);
+            });
+    }
+}

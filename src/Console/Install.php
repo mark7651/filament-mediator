@@ -15,12 +15,12 @@ class Install extends Command
     {
         $this->callSilently('vendor:publish', ['--tag' => 'mediator-config']);
 
-        if (! $this->published($files, 'create_mediator_libraries_table')) {
-            $this->callSilently('vendor:publish', ['--tag' => 'mediator-migrations']);
-        }
-
         if (! $this->published($files, 'create_media_table')) {
             $this->callSilently('vendor:publish', ['--tag' => 'medialibrary-migrations']);
+        }
+
+        if (! $this->published($files, 'create_mediator_libraries_table') || ! $this->published($files, 'create_mediator_places_table')) {
+            $this->callSilently('vendor:publish', ['--tag' => 'mediator-migrations']);
         }
 
         $this->components->info('Published. Run php artisan migrate when you are ready.');

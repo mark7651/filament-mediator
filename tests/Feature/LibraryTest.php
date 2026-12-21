@@ -12,6 +12,7 @@ use Mediator\Tests\Fixtures\ClosedPolicy;
 use Mediator\Tests\Fixtures\HidingPolicy;
 use Mediator\Tests\Fixtures\Person;
 use Mediator\Tests\Fixtures\ReadOnlyPolicy;
+use Mediator\Tests\Fixtures\SelectivePolicy;
 use Mediator\Tests\Fixtures\ShutPolicy;
 use Mediator\Uploads\Upload;
 
@@ -432,10 +433,82 @@ it('ticks a file uploaded while several are gathered rather than handing it over
         ->assertNotDispatched('media-chosen');
 });
 
-it('leaves a wall opened to choose a file to the form that opened it', function () {
+it('shuts a wall opened to choose a file to whoever the policy keeps out of the library', function () {
+    libraryFile();
+
     Gate::policy(Media::class, ShutPolicy::class);
 
-    livewire(MediaGrid::class, ['picking' => true])->assertOk();
+    livewire(MediaGrid::class, ['picking' => true])->assertForbidden();
+});
+
+it('hands over no file the policy hides, out of scope or of a kind the wall does not take', function () {
+    $secret = libraryFile('secret');
+    $plain = libraryFile('plain');
+    $document = libraryDocument();
+
+    Gate::policy(Media::class, SelectivePolicy::class);
+
+    livewire(MediaGrid::class, ['picking' => true, 'takes' => ['image/jpeg']])
+        ->call('choose', $secret->id)
+        ->call('choose', $document->id)
+        ->assertNotDispatched('media-chosen')
+        ->call('choose', $plain->id)
+        ->assertDispatched('media-chosen', id: $plain->id);
+
+    Mediator\Mediator::scope(fn ($query) => $query->where('name', 'plain'));
+
+    livewire(MediaGrid::class, ['picking' => true])
+        ->call('choose', $document->id)
+        ->assertNotDispatched('media-chosen');
+});
+
+it('ticks no file the policy hides', function () {
+    $secret = libraryFile('secret');
+    $plain = libraryFile('plain');
+
+    Gate::policy(Media::class, SelectivePolicy::class);
+
+    livewire(MediaGrid::class, ['picking' => true, 'many' => true])
+        ->call('toggle', $secret->id)
+        ->call('toggle', $plain->id)
+        ->assertSet('chosen', [$plain->id])
+        ->call('chooseMany')
+        ->assertDispatched('media-chosen', ids: [$plain->id]);
+});
+
+it('lists, counts, walks and deletes only the files the policy lets this person see', function () {
+    libraryFile('secret');
+    $plain = libraryFile('plain');
+    $other = libraryFile('other');
+
+    Gate::policy(Media::class, SelectivePolicy::class);
+
+    $secret = Media::query()->where('name', 'secret')->first();
+
+    livewire(MediaGrid::class)
+        ->assertDontSeeHtml('wire:key="file-'.$secret->id.'"')
+        ->assertSee('plain')
+        ->assertDontSee('secret')
+        ->call('open', $plain->id)
+        ->call('next')
+        ->assertSet('openId', $plain->id)
+        ->call('previous')
+        ->assertSet('openId', $other->id)
+        ->call('toggle', $secret->id)
+        ->call('deleteChosen');
+
+    expect(Media::query()->count())->toBe(3);
+});
+
+it('writes the address copied to the clipboard as a script value rather than as text', function () {
+    $file = libraryFile();
+
+    $file->forceFill(['file_name' => "x');alert(1);('.jpg"])->save();
+
+    livewire(MediaGrid::class)
+        ->call('open', $file->id)
+        ->assertDontSeeHtml("alert(1);('")
+        ->assertSeeHtml('navigator.clipboard.writeText(');
 });
 
 it('speaks the language the application speaks', function () {

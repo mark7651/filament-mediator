@@ -232,7 +232,7 @@
 
                 <div class="media__drop" x-show="dragging || uploading" x-cloak>
                     <span x-show="! uploading">{{ __('mediator::media.drop') }}</span>
-                    <span x-show="uploading" x-text="`{{ __('mediator::media.uploading') }} ${progress}%`"></span>
+                    <span x-show="uploading" x-text="@js(__('mediator::media.uploading')) + ' ' + progress + '%'"></span>
                 </div>
             </div>
 
@@ -388,7 +388,7 @@
                                 :label="__('mediator::media.actions.copy')"
                                 color="gray"
                                 x-show="! copied"
-                                x-on:click="navigator.clipboard.writeText('{{ $open->url }}'); copied = true; setTimeout(() => copied = false, 1500)"
+                                x-on:click="navigator.clipboard.writeText(@js($open->url)); copied = true; setTimeout(() => copied = false, 1500)"
                             />
                             <x-filament::icon-button
                                 icon="heroicon-m-check"

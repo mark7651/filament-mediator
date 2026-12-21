@@ -5,6 +5,7 @@ namespace Mediator;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
@@ -59,5 +60,26 @@ class Mediator
         return static::model()::query()
             ->where('model_type', (new MediaLibrary)->getMorphClass())
             ->where('collection_name', MediaLibrary::COLLECTION);
+    }
+
+    public static function mayView(Media $file): bool
+    {
+        $policy = Gate::getPolicyFor($file);
+
+        if ($policy === null) {
+            return true;
+        }
+
+        if (method_exists($policy, 'view') || method_exists($policy, '__call')) {
+            return Gate::allows('view', $file);
+        }
+
+        $person = auth()->user();
+
+        $said = $person !== null && is_object($policy) && method_exists($policy, 'before')
+            ? $policy->before($person, 'view', $file)
+            : null;
+
+        return $said === null || (bool) $said;
     }
 }

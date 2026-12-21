@@ -11,7 +11,7 @@ function publishedMigrations(string $name): array
 afterEach(function () {
     @unlink(config_path('mediator.php'));
 
-    foreach (['create_mediator_libraries_table', 'create_media_table'] as $name) {
+    foreach (['create_mediator_libraries_table', 'create_mediator_places_table', 'create_media_table'] as $name) {
         File::delete(publishedMigrations($name));
     }
 });
@@ -21,7 +21,22 @@ it('publishes the config and the migrations of the library and of spatie', funct
 
     expect(config_path('mediator.php'))->toBeFile()
         ->and(publishedMigrations('create_mediator_libraries_table'))->toHaveCount(1)
+        ->and(publishedMigrations('create_mediator_places_table'))->toHaveCount(1)
         ->and(publishedMigrations('create_media_table'))->toHaveCount(1);
+});
+
+it('puts the media table of spatie before the places that point at it', function () {
+    $this->artisan('mediator:install')->assertSuccessful();
+
+    $names = array_map('basename', [
+        ...publishedMigrations('create_media_table'),
+        ...publishedMigrations('create_mediator_places_table'),
+    ]);
+
+    $sorted = $names;
+    sort($sorted);
+
+    expect($sorted)->toBe($names);
 });
 
 it('runs nothing and touches no table', function () {

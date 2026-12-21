@@ -5,6 +5,7 @@ namespace Mediator\Livewire;
 use Filament\Notifications\Notification;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -14,7 +15,9 @@ use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 use Mediator\Mediator;
 use Mediator\Models\Media;
+use Mediator\Policies\MediaPolicy;
 use Mediator\Uploads\Upload;
+use ReflectionMethod;
 use Spatie\Image\Exceptions\CouldNotLoadImage;
 
 class MediaGrid extends Component
@@ -82,9 +85,7 @@ class MediaGrid extends Component
 
     public function booted(): void
     {
-        if (! $this->picking) {
-            Gate::authorize('viewAny', Mediator::model());
-        }
+        Gate::authorize('viewAny', Mediator::model());
     }
 
     public function updatedSearch(): void
@@ -192,7 +193,7 @@ class MediaGrid extends Component
 
     public function deleteChosen(): void
     {
-        $files = Mediator::query()->whereKey($this->chosen)->get();
+        $files = $this->seen(Mediator::query()->whereKey($this->chosen));
 
         if ($files->isEmpty()) {
             return;
@@ -212,6 +213,10 @@ class MediaGrid extends Component
 
     public function toggle(int $id): void
     {
+        if (! in_array($id, $this->chosen, strict: true) && $this->pickable([$id]) === []) {
+            return;
+        }
+
         $this->chosen = in_array($id, $this->chosen, strict: true)
             ? array_values(array_diff($this->chosen, [$id]))
             : [...$this->chosen, $id];
@@ -265,16 +270,68 @@ class MediaGrid extends Component
 
     public function choose(int $id): void
     {
+        if ($this->pickable([$id]) === []) {
+            return;
+        }
+
         $this->dispatch('media-chosen', id: $id);
     }
 
     public function chooseMany(): void
     {
-        if ($this->chosen === []) {
+        $ids = $this->pickable($this->chosen);
+
+        if ($ids === []) {
             return;
         }
 
-        $this->dispatch('media-chosen', ids: $this->chosen);
+        $this->dispatch('media-chosen', ids: $ids);
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     * @return list<int>
+     */
+    private function pickable(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        $files = $this->seen(Mediator::query()
+            ->whereKey($ids)
+            ->when($this->takes !== [], fn (Builder $query): Builder => $query->whereIn('mime_type', $this->takes)))
+            ->keyBy(fn (Media $file): int => (int) $file->getKey());
+
+        return array_values(array_filter(
+            $ids,
+            fn (int $id): bool => $files->has($id),
+        ));
+    }
+
+    /**
+     * @return Collection<int, Media>
+     */
+    private function seen(Builder $query): Collection
+    {
+        return $this->restricted()
+            ? $query->get()->filter(fn (Media $file): bool => $this->mayBeSeen($file))->values()
+            : $query->get();
+    }
+
+    private function restricted(): bool
+    {
+        $policy = Gate::getPolicyFor(Mediator::model());
+
+        if ($policy === null) {
+            return false;
+        }
+
+        if (! method_exists($policy, 'view')) {
+            return true;
+        }
+
+        return (new ReflectionMethod($policy, 'view'))->getDeclaringClass()->getName() !== MediaPolicy::class;
     }
 
     private function take(TemporaryUploadedFile $file, ?Media $standingIn = null): ?Media
@@ -305,11 +362,18 @@ class MediaGrid extends Component
 
     public function render(): View
     {
-        $wall = $this->query()->skip($this->from)->take($this->shown)->get();
+        if ($this->restricted()) {
+            $all = $this->seen($this->query());
+            $wall = $all->slice($this->from, $this->shown)->values();
+            $total = $all->count();
+        } else {
+            $wall = $this->query()->skip($this->from)->take($this->shown)->get();
+            $total = $wall->count() < $this->shown ? 0 : $this->query()->count();
+        }
 
         $left = $wall->count() < $this->shown
             ? 0
-            : max($this->query()->count() - $this->from - $wall->count(), 0);
+            : max($total - $this->from - $wall->count(), 0);
         $growing = $this->shown < $this->ceiling();
 
         return view('mediator::library', [
@@ -363,23 +427,7 @@ class MediaGrid extends Component
 
     private function mayBeSeen(Media $file): bool
     {
-        $policy = Gate::getPolicyFor($file);
-
-        if ($policy === null) {
-            return true;
-        }
-
-        if (method_exists($policy, 'view') || method_exists($policy, '__call')) {
-            return Gate::allows('view', $file);
-        }
-
-        $person = auth()->user();
-
-        $said = $person !== null && is_object($policy) && method_exists($policy, 'before')
-            ? $policy->before($person, 'view', $file)
-            : null;
-
-        return $said === null || (bool) $said;
+        return Mediator::mayView($file);
     }
 
     private function walk(string $side): void
@@ -391,9 +439,9 @@ class MediaGrid extends Component
         $files = $this->query();
         $key = $files->getModel()->getQualifiedKeyName();
 
-        $beside = $files
+        $beside = $this->seen($files
             ->where($key, $side, $this->openId)
-            ->reorder($key, $side === '<' ? 'desc' : 'asc')
+            ->reorder($key, $side === '<' ? 'desc' : 'asc'))
             ->first();
 
         if ($beside !== null) {
