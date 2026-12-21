@@ -118,28 +118,91 @@ class MediaImagePlugin implements RichContentPlugin
      */
     public static function inside(string $text): array
     {
-        preg_match_all('/<img\b[^>]*>/i', $text, $tags);
-
         $ids = [];
 
-        foreach ($tags[0] as $tag) {
-            if (preg_match('/\bdata-media-id\s*=\s*["\'](\d+)["\']/i', $tag, $id) !== 1) {
-                continue;
-            }
-
-            if (preg_match('/\bsrc\s*=\s*["\']([^"\']*)["\']/i', $tag, $src) === 1 && self::claims($src[1], (int) $id[1])) {
-                $ids[] = (int) $id[1];
+        foreach (self::picturesIn($text) as $picture) {
+            if ($picture['id'] !== null && self::claims($picture['src'], self::file($picture['id']))) {
+                $ids[] = $picture['id'];
             }
         }
 
         return array_values(array_unique($ids));
     }
 
-    public static function claims(string $src, int $id): bool
+    public static function file(int $id): ?Media
     {
-        $path = (string) parse_url(html_entity_decode($src), PHP_URL_PATH);
+        $file = Mediator::unscoped()->whereKey($id)->whereIn('mime_type', self::pictures())->first();
 
-        return str_contains($path, '/'.$id.'/');
+        return $file instanceof Media ? $file : null;
+    }
+
+    public static function claims(string $src, ?Media $file): bool
+    {
+        if ($file === null) {
+            return false;
+        }
+
+        $own = (string) parse_url((string) $file->url, PHP_URL_PATH);
+        $path = (string) parse_url(html_entity_decode($src), PHP_URL_PATH);
+        $directory = substr($own, 0, (int) strrpos($own, '/') + 1);
+
+        return $directory !== '/' && str_starts_with($path, $directory);
+    }
+
+    public static function clean(RichEditor $editor, mixed $state): mixed
+    {
+        $record = $editor->getRecord();
+
+        if (! is_string($state) || ! collect($editor->getPlugins())->contains(fn (mixed $plugin): bool => $plugin instanceof self)) {
+            return $state;
+        }
+
+        $placed = $record !== null && $record->exists && method_exists($record, 'places')
+            ? $record->places()->where('field', $editor->getName())->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all()
+            : [];
+
+        $seen = array_values(array_unique(array_filter(array_column(self::picturesIn($state), 'id'))));
+        $mayLook = Gate::allows('viewAny', Mediator::model());
+        $allowed = $mayLook ? array_map(fn (Media $file): int => (int) $file->getKey(), self::viewable(array_values(array_diff($seen, $placed)))) : [];
+
+        return (string) preg_replace_callback('/<img\b[^>]*>/i', function (array $match) use ($placed, $allowed): string {
+            $picture = self::picture($match[0]);
+
+            if ($picture['id'] === null) {
+                return $match[0];
+            }
+
+            if (! self::claims($picture['src'], self::file($picture['id']))) {
+                return '';
+            }
+
+            if (in_array($picture['id'], $placed, true) || in_array($picture['id'], $allowed, true)) {
+                return $match[0];
+            }
+
+            return (string) preg_replace('/\sdata-media-id\s*=\s*(?:"[^"]*"|\'[^\']*\')/i', '', $match[0]);
+        }, $state);
+    }
+
+    /**
+     * @return list<array{id: ?int, src: string}>
+     */
+    private static function picturesIn(string $text): array
+    {
+        preg_match_all('/<img\b[^>]*>/i', $text, $tags);
+
+        return array_map(self::picture(...), $tags[0]);
+    }
+
+    /**
+     * @return array{id: ?int, src: string}
+     */
+    private static function picture(string $tag): array
+    {
+        return [
+            'id' => preg_match('/\bdata-media-id\s*=\s*["\'](\d+)["\']/i', $tag, $id) === 1 ? (int) $id[1] : null,
+            'src' => preg_match('/\bsrc\s*=\s*["\']([^"\']*)["\']/i', $tag, $src) === 1 ? $src[1] : '',
+        ];
     }
 
     public static function sync(RichEditor $editor, Model $record): void

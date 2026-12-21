@@ -34,9 +34,11 @@ class MediatorServiceProvider extends ServiceProvider
             Js::make(MediaImagePlugin::ASSET, __DIR__.'/../resources/js/picture.js')->loadedOnRequest(),
         ], 'mark7651/filament-mediator');
 
-        RichEditor::configureUsing(fn (RichEditor $editor): RichEditor => $editor->saveRelationshipsBeforeChildrenUsing(
-            fn (RichEditor $component, mixed $record) => MediaImagePlugin::sync($component, $record),
-        ));
+        RichEditor::configureUsing(fn (RichEditor $editor): RichEditor => $editor
+            ->mutateDehydratedStateUsing(fn (RichEditor $component, mixed $state): mixed => MediaImagePlugin::clean($component, $state))
+            ->saveRelationshipsBeforeChildrenUsing(
+                fn (RichEditor $component, mixed $record) => MediaImagePlugin::sync($component, $record),
+            ));
 
         PathGeneratorFactory::setCustomPathGenerators(MediaLibrary::class, LibraryPathGenerator::class);
 

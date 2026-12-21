@@ -166,3 +166,38 @@ it('hands the editor the script that keeps the id on a picture', function () {
     livewire(ArticleForm::class)
         ->assertFormFieldExists('body', fn ($field): bool => collect($field->getTipTapJsExtensions())->contains(fn (string $url): bool => str_contains($url, 'mediator-picture')));
 });
+
+it('renders a forged id with a crafted address unchanged', function () {
+    $a = textPicture('a');
+    $b = textPicture('b');
+    $crafted = '/elsewhere/'.$b->id.'/x.jpg';
+
+    $rendered = RichContentRenderer::make('<img src="'.$crafted.'" data-media-id="'.$b->id.'"><img src="/storage/x/'.$a->id.'/../'.$b->id.'/y.jpg" data-media-id="'.$a->id.'">')->toHtml();
+
+    expect($rendered)->toContain('src="'.$crafted.'"')->not->toContain($b->url)->not->toContain($a->url);
+});
+
+it('does not store a forged id or its picture', function () {
+    $a = textPicture('a');
+    $b = textPicture('b');
+    $article = Article::query()->create();
+
+    livewire(ArticleForm::class, ['article' => $article])
+        ->fillForm(['body' => '<p>x</p><img src="/elsewhere/'.$b->id.'/x.jpg" data-media-id="'.$b->id.'">'.pictureTag($a)])
+        ->call('save');
+
+    expect((string) $article->refresh()->body)->not->toContain('elsewhere')->toContain('data-media-id="'.$a->id.'"')
+        ->and($article->files('body')->pluck('id')->all())->toBe([$a->id]);
+});
+
+it('strips the id of a picture the user may not see but keeps the picture', function () {
+    $secret = textPicture('secret');
+    $article = Article::query()->create();
+    Gate::policy(Media::class, SelectivePolicy::class);
+
+    livewire(ArticleForm::class, ['article' => $article])
+        ->fillForm(['body' => pictureTag($secret)])
+        ->call('save');
+
+    expect((string) $article->refresh()->body)->not->toContain('data-media-id')->toContain($secret->url);
+});

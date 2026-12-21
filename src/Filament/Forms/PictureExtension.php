@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace Mediator\Filament\Forms;
 
 use Filament\Forms\Components\RichEditor\TipTapExtensions\ImageExtension;
-use Mediator\Mediator;
-use Mediator\Models\Media;
 
 /**
  * A picture in a text, written as this system keeps it: the width and the
@@ -57,13 +55,13 @@ class PictureExtension extends ImageExtension
 
     private function current(mixed $src, mixed $id): mixed
     {
-        if (! is_string($src) || preg_match('/^\d+$/', (string) $id) !== 1 || ! MediaImagePlugin::claims($src, (int) $id)) {
+        if (! is_string($src) || preg_match('/^\d+$/', (string) $id) !== 1) {
             return $src;
         }
 
-        $file = Mediator::unscoped()->whereKey((int) $id)->first();
+        $file = MediaImagePlugin::file((int) $id);
 
-        return $file instanceof Media ? $file->url : $src;
+        return MediaImagePlugin::claims($src, $file) ? $file->url : $src;
     }
 
     /**
