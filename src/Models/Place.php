@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Mediator\Mediator;
 
 class Place extends Model
@@ -61,6 +62,23 @@ class Place extends Model
     public function holder(): MorphTo
     {
         return $this->morphTo()->withTrashed();
+    }
+
+    public function mayView(): bool
+    {
+        $holder = $this->holder;
+
+        if (! $holder instanceof Model) {
+            return false;
+        }
+
+        $resource = $this->resource($holder);
+
+        if ($resource !== null) {
+            return (bool) rescue(fn (): bool => $resource::canView($holder), false, report: false);
+        }
+
+        return Gate::getPolicyFor($holder) !== null && Gate::allows('view', $holder);
     }
 
     public function kind(): string

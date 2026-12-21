@@ -377,9 +377,9 @@
                             {{ __('mediator::media.taken', ['when' => $open->created_at?->format('d.m.Y H:i')]) }}
                         </p>
 
-                        <p class="media-details__note">{{ trans_choice('mediator::media.standing', $places->count(), ['count' => $places->count()]) }}</p>
+                        <p class="media-details__note">{{ trans_choice('mediator::media.standing', $places->count() + $hidden, ['count' => $places->count() + $hidden]) }}</p>
 
-                        @include('mediator::places', ['places' => $places])
+                        @include('mediator::places', ['places' => $places, 'hidden' => $hidden])
                     </div>
 
                     <div class="media-details__deeds">
@@ -440,12 +440,12 @@
             <x-slot name="heading">{{ __('mediator::media.delete.heading') }}</x-slot>
 
             <x-slot name="description">
-                {{ $places->isNotEmpty()
-                    ? trans_choice('mediator::media.delete.in_use', $places->count(), ['count' => $places->count()])
+                {{ $places->isNotEmpty() || $hidden > 0
+                    ? trans_choice('mediator::media.delete.in_use', $places->count() + $hidden, ['count' => $places->count() + $hidden])
                     : __('mediator::media.delete.description') }}
             </x-slot>
 
-            @include('mediator::places', ['places' => $places])
+            @include('mediator::places', ['places' => $places, 'hidden' => $hidden])
 
             <x-slot name="footerActions">
                 <x-filament::button

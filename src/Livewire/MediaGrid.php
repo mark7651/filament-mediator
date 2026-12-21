@@ -237,13 +237,30 @@ class MediaGrid extends Component
 
     private function refuseUsed(Media $file): void
     {
-        $places = $file->places()->with('holder')->get();
+        [$visible, $hidden] = $this->placesOf($file);
+
+        $names = $visible->map(fn (Place $place): string => trim($place->kind().' '.$place->label()))->all();
+
+        if ($hidden > 0) {
+            $names[] = trans_choice('mediator::media.elsewhere', $hidden, ['count' => $hidden]);
+        }
 
         Notification::make()
             ->danger()
             ->title(__('mediator::media.refused.in_use', ['name' => $file->prettyName]))
-            ->body($places->map(fn (Place $place): string => trim($place->kind().' '.$place->label()))->implode(', '))
+            ->body(implode(', ', $names))
             ->send();
+    }
+
+    /**
+     * @return array{0: Collection<int, Place>, 1: int}
+     */
+    private function placesOf(Media $file): array
+    {
+        $places = $file->places()->with('holder')->get();
+        $visible = $places->filter(fn (Place $place): bool => $place->mayView())->values();
+
+        return [$visible, $places->count() - $visible->count()];
     }
 
     public function toggle(int $id): void
@@ -389,6 +406,7 @@ class MediaGrid extends Component
             : max($total - $this->from - $wall->count(), 0);
         $growing = $this->shown < $this->ceiling();
         $open = $this->openId === null ? null : $this->file($this->openId);
+        $placesOfOpen = $open === null ? [new Collection, 0] : $this->placesOf($open);
 
         return view('mediator::library', [
             'wall' => $wall,
@@ -396,7 +414,8 @@ class MediaGrid extends Component
             'growing' => $growing,
             'coming' => $growing ? min($this->step(), $left) : 0,
             'open' => $open,
-            'places' => $open?->places()->with('holder')->get()->filter(fn (Place $place): bool => $place->holder !== null)->values() ?? collect(),
+            'places' => $placesOfOpen[0],
+            'hidden' => $placesOfOpen[1],
             'canDelete' => Gate::allows('deleteAny', Mediator::model()),
             'narrowed' => $this->search !== '' || filled($this->type) || $this->unused || $this->from > 0,
         ]);

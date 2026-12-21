@@ -1,4 +1,4 @@
-@if ($places->isNotEmpty())
+@if ($places->isNotEmpty() || $hidden > 0)
     <ul class="media-places">
         @foreach ($places as $place)
             <li class="media-places__place">
@@ -11,5 +11,9 @@
                 @endif
             </li>
         @endforeach
+
+        @if ($hidden > 0)
+            <li class="media-places__place">{{ trans_choice('mediator::media.elsewhere', $hidden, ['count' => $hidden]) }}</li>
+        @endif
     </ul>
 @endif

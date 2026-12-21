@@ -7,6 +7,7 @@ use Mediator\Livewire\MediaGrid;
 use Mediator\Models\Media;
 use Mediator\Tests\Fixtures\Article;
 use Mediator\Tests\Fixtures\ArticleForm;
+use Mediator\Tests\Fixtures\ArticlePolicy;
 use Mediator\Tests\Fixtures\ArticleResource;
 use Mediator\Tests\Fixtures\Note;
 use Mediator\Tests\Fixtures\Person;
@@ -53,7 +54,50 @@ it('lists in the details the places a file stands in and links the records the p
         ->call('open', $file->id)
         ->assertSee('Pro nas')
         ->assertSeeHtml('href="'.ArticleResource::getUrl('edit', ['record' => $article]).'"')
-        ->assertSee('Note #'.$note->id);
+        ->assertDontSee('Note #'.$note->id)
+        ->assertSee(trans_choice('mediator::media.elsewhere', 1, ['count' => 1]));
+});
+
+it('names and links only the holders this person may view and counts the rest', function () {
+    $file = usageFile('kept');
+    $open = Article::query()->create(['title' => 'Pro nas']);
+    $secret = Article::query()->create(['title' => 'Secret plan']);
+    $gone = Article::query()->create(['title' => 'Secret plan']);
+
+    foreach ([$open, $secret, $gone] as $article) {
+        placeThrough($article, 'cover', $file);
+    }
+
+    $open->update(['title' => 'Pro nas']);
+    $gone->delete();
+
+    Gate::policy(Article::class, ArticlePolicy::class);
+
+    livewire(MediaGrid::class)
+        ->call('open', $file->id)
+        ->assertSee('Pro nas')
+        ->assertDontSee('Secret plan')
+        ->assertDontSeeHtml(ArticleResource::getUrl('edit', ['record' => $secret]))
+        ->assertSee(trans_choice('mediator::media.elsewhere', 2, ['count' => 2]))
+        ->assertSee(trans_choice('mediator::media.standing', 3, ['count' => 3]))
+        ->call('delete', $file->id)
+        ->assertNotified(__('mediator::media.refused.in_use', ['name' => 'kept']));
+
+    expect(Media::query()->count())->toBe(1);
+});
+
+it('shows a soft-deleted holder only to a person who may view it', function () {
+    $file = usageFile('kept');
+    $article = Article::query()->create(['title' => 'Pro nas']);
+    placeThrough($article, 'cover', $file);
+    $article->delete();
+
+    livewire(MediaGrid::class)->call('open', $file->id)->assertSee('Pro nas');
+
+    Gate::policy(Article::class, ArticlePolicy::class);
+    $article->update(['title' => 'Secret plan']);
+
+    livewire(MediaGrid::class)->call('open', $file->id)->assertDontSee('Secret plan');
 });
 
 it('says on every card in how many places the file stands', function () {
