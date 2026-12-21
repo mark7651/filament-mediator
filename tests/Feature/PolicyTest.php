@@ -2,9 +2,12 @@
 
 use Illuminate\Contracts\Auth\Access\Gate as GateContract;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Mediator\MediatorServiceProvider;
 use Mediator\Models\Media;
+use Mediator\Models\MediaLibrary;
 use Mediator\Policies\MediaPolicy;
+use Mediator\Tests\Fixtures\Article;
 use Mediator\Tests\Fixtures\ClosedPolicy;
 use Mediator\Tests\Fixtures\Person;
 
@@ -37,4 +40,38 @@ it('puts in place the policy the config names', function () {
     (new MediatorServiceProvider(app()))->defaultPolicy();
 
     expect(Gate::forUser(new Person)->allows('deleteAny', Media::class))->toBeFalse();
+});
+
+it('denies every ability on media the library does not own', function () {
+    $article = Article::query()->create(['title' => 'Piece']);
+
+    $foreign = Media::query()->create([
+        'model_type' => $article->getMorphClass(),
+        'model_id' => $article->getKey(),
+        'uuid' => (string) Str::uuid(),
+        'collection_name' => 'gallery',
+        'name' => 'host',
+        'file_name' => 'host.jpg',
+        'mime_type' => 'image/jpeg',
+        'disk' => 'public',
+        'size' => 1,
+        'manipulations' => [],
+        'custom_properties' => [],
+        'generated_conversions' => [],
+        'responsive_images' => [],
+    ]);
+
+    $other = Media::query()->create([
+        ...$foreign->only(['name', 'file_name', 'mime_type', 'disk', 'size', 'manipulations', 'custom_properties', 'generated_conversions', 'responsive_images']),
+        'uuid' => (string) Str::uuid(),
+        'model_type' => (new MediaLibrary)->getMorphClass(),
+        'model_id' => 1,
+        'collection_name' => 'other',
+    ]);
+
+    foreach ([$foreign, $other] as $file) {
+        foreach (['view', 'update', 'delete'] as $ability) {
+            expect(Gate::forUser(new Person)->allows($ability, $file))->toBeFalse();
+        }
+    }
 });

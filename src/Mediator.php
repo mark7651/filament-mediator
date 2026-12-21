@@ -3,12 +3,14 @@
 namespace Mediator;
 
 use Closure;
+use Illuminate\Auth\Access\Gate as AccessGate;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
+use ReflectionProperty;
 
 class Mediator
 {
@@ -81,5 +83,41 @@ class Mediator
             : null;
 
         return $said === null || (bool) $said;
+    }
+
+    public static function constrain(Builder $query): bool
+    {
+        $policy = Gate::getPolicyFor(static::model());
+
+        if ($policy === null) {
+            return true;
+        }
+
+        $person = auth()->user();
+
+        if ($person === null || ! method_exists($policy, 'scopeView') || static::hooked()) {
+            return false;
+        }
+
+        $policy->scopeView($person, $query);
+
+        return true;
+    }
+
+    private static function hooked(): bool
+    {
+        $gate = Gate::getFacadeRoot();
+
+        if (! $gate instanceof AccessGate) {
+            return true;
+        }
+
+        foreach (['beforeCallbacks', 'afterCallbacks'] as $name) {
+            if ((new ReflectionProperty(AccessGate::class, $name))->getValue($gate) !== []) {
+                return true;
+            }
+        }
+
+        return false;
     }
 }

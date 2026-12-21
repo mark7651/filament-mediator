@@ -1,16 +1,20 @@
 <?php
 
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Mediator\Filament\Pages\Library;
 use Mediator\Livewire\MediaGrid;
 use Mediator\Models\Media;
+use Mediator\Models\MediaLibrary;
 use Mediator\Tests\Fixtures\ClosedPolicy;
 use Mediator\Tests\Fixtures\HidingPolicy;
 use Mediator\Tests\Fixtures\Person;
+use Mediator\Tests\Fixtures\QueryPolicy;
 use Mediator\Tests\Fixtures\ReadOnlyPolicy;
 use Mediator\Tests\Fixtures\SelectivePolicy;
 use Mediator\Tests\Fixtures\ShutPolicy;
@@ -537,4 +541,87 @@ it('hides a file a Gate before hook denies from the wall and from picking', func
         ->assertSet('chosen', [])
         ->call('toggle', $plain->id)
         ->assertSet('chosen', [$plain->id]);
+});
+
+function crowdedLibrary(int $count, array $secrets = []): void
+{
+    $library = MediaLibrary::current();
+    $now = now()->toDateTimeString();
+
+    foreach (array_chunk(range(1, $count), 100) as $numbers) {
+        Media::query()->insert(array_map(fn (int $number): array => [
+            'model_type' => $library->getMorphClass(),
+            'model_id' => $library->getKey(),
+            'uuid' => (string) Str::uuid(),
+            'collection_name' => MediaLibrary::COLLECTION,
+            'name' => in_array($number, $secrets, true) ? 'secret' : 'file-'.$number,
+            'file_name' => 'file-'.$number.'.jpg',
+            'mime_type' => 'image/jpeg',
+            'disk' => 'public',
+            'size' => 1,
+            'manipulations' => '[]',
+            'custom_properties' => '[]',
+            'generated_conversions' => '[]',
+            'responsive_images' => '[]',
+            'order_column' => $number,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], $numbers));
+    }
+}
+
+function hydrations(Closure $work): int
+{
+    $count = 0;
+
+    Event::listen('eloquent.retrieved: '.Media::class, function () use (&$count): void {
+        $count++;
+    });
+
+    $work();
+
+    return $count;
+}
+
+it('renders a page of a large library without hydrating the whole library', function () {
+    crowdedLibrary(500);
+
+    $wall = null;
+    $hydrated = hydrations(function () use (&$wall) {
+        $wall = livewire(MediaGrid::class);
+    });
+
+    $wall->assertSee('file-500')->assertDontSee('file-400');
+
+    expect($hydrated)->toBeLessThanOrEqual(30);
+});
+
+it('lets a policy say what a person may see as a query and pages through it in the database', function () {
+    crowdedLibrary(500, [500, 499]);
+
+    Gate::policy(Media::class, QueryPolicy::class);
+
+    $wall = null;
+    $hydrated = hydrations(function () use (&$wall) {
+        $wall = livewire(MediaGrid::class);
+    });
+
+    $wall->assertSee('file-498')->assertDontSee('secret')->assertDontSee('file-470');
+
+    expect($hydrated)->toBeLessThanOrEqual(30);
+});
+
+it('counts what is left in the library without the files a policy hides', function () {
+    config()->set('mediator.step', 2);
+    config()->set('mediator.wall', 2);
+
+    crowdedLibrary(6, [6, 4]);
+
+    Gate::policy(Media::class, QueryPolicy::class);
+
+    livewire(MediaGrid::class)
+        ->assertSee('file-5')
+        ->assertSee('file-3')
+        ->assertDontSee('secret')
+        ->assertSee(__('mediator::media.older', ['count' => 2]));
 });
