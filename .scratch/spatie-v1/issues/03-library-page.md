@@ -4,7 +4,7 @@
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] The plugin adds the page to navigation; group, icon and sort can be set on the plugin
 - [ ] Grid, search by name and alt, type filter and load-more work against the spatie model
