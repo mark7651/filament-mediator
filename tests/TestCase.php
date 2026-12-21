@@ -47,6 +47,7 @@ abstract class TestCase extends Orchestra
         Schema::create('articles', function (Blueprint $table): void {
             $table->id();
             $table->string('title')->nullable();
+            $table->text('body')->nullable();
             $table->softDeletes();
         });
 
