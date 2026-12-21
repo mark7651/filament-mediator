@@ -24,6 +24,7 @@ class MediatorServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->loadTranslationsFrom(__DIR__.'/../lang', 'mediator');
+        $this->loadViewsFrom(__DIR__.'/../resources/views', 'mediator');
 
         PathGeneratorFactory::setCustomPathGenerators(MediaLibrary::class, LibraryPathGenerator::class);
 
@@ -43,6 +44,10 @@ class MediatorServiceProvider extends ServiceProvider
             $this->publishes([
                 __DIR__.'/../lang' => $this->app->langPath('vendor/mediator'),
             ], 'mediator-translations');
+
+            $this->publishes([
+                __DIR__.'/../resources/views' => resource_path('views/vendor/mediator'),
+            ], 'mediator-views');
         }
     }
 

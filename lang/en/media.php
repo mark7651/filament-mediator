@@ -77,9 +77,9 @@ return [
     'delete' => [
         'heading' => 'Delete the image?',
         'heading_many' => 'Delete the selected images?',
-        'unused' => 'The file will be gone from the disk. It stands nowhere on the site.',
+        'description' => 'The file will be gone from the disk.',
         'in_use' => 'The file will be gone from the disk, and :count record will be left without an image.|The file will be gone from the disk, and :count records will be left without an image.',
-        'unused_many' => 'Files to be gone from the disk: :count. None of them stands anywhere.',
+        'description_many' => 'Files to be gone from the disk: :count.',
         'in_use_many' => 'Files to be gone from the disk: :count, and :standing of them stands in records on the site.|Files to be gone from the disk: :count, and :standing of them stand in records on the site.',
     ],
 ];
