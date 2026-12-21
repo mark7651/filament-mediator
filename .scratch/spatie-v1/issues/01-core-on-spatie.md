@@ -4,7 +4,7 @@
 
 **Blocked by:** None (can start immediately)
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] spatie/laravel-medialibrary 11 is required; Glide, its controller, route and cache, the own file table, the texts table, the relink command and the GitHub Actions workflow are removed, with their tests and config keys
 - [ ] One library owner model, found or created on first use, holds every file in one collection
