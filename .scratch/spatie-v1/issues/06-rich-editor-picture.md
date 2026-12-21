@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] The plugin adds a toolbar button that inserts a library picture with its alt text
 - [ ] Saving syncs the text's files as place rows; removing a picture from the text removes its row

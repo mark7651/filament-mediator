@@ -4,12 +4,14 @@ namespace Mediator\Tests\Fixtures;
 
 use Filament\Actions\Concerns\InteractsWithActions;
 use Filament\Actions\Contracts\HasActions;
+use Filament\Forms\Components\RichEditor;
 use Filament\Schemas\Concerns\InteractsWithSchemas;
 use Filament\Schemas\Contracts\HasSchemas;
 use Filament\Schemas\Schema;
 use Illuminate\Contracts\View\View;
 use Livewire\Component;
 use Mediator\Filament\Forms\MediaField;
+use Mediator\Filament\Forms\MediaImagePlugin;
 
 class ArticleForm extends Component implements HasActions, HasSchemas
 {
@@ -34,6 +36,7 @@ class ArticleForm extends Component implements HasActions, HasSchemas
                 MediaField::make('cover'),
                 MediaField::make('icon')->takes(['image/svg+xml', 'image/png']),
                 MediaField::make('gallery')->multiple(),
+                RichEditor::make('body')->plugins([MediaImagePlugin::make()]),
             ])
             ->statePath('data')
             ->model($this->article);

@@ -2,10 +2,14 @@
 
 namespace Mediator;
 
+use Filament\Forms\Components\RichEditor;
 use Filament\Forms\Components\RichEditor\TipTapExtensions\ImageExtension;
+use Filament\Support\Assets\Js;
+use Filament\Support\Facades\FilamentAsset;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
 use Mediator\Console\Install;
+use Mediator\Filament\Forms\MediaImagePlugin;
 use Mediator\Filament\Forms\PictureExtension;
 use Mediator\Models\MediaLibrary;
 use Mediator\Policies\MediaPolicy;
@@ -25,6 +29,14 @@ class MediatorServiceProvider extends ServiceProvider
     {
         $this->loadTranslationsFrom(__DIR__.'/../lang', 'mediator');
         $this->loadViewsFrom(__DIR__.'/../resources/views', 'mediator');
+
+        FilamentAsset::register([
+            Js::make(MediaImagePlugin::ASSET, __DIR__.'/../resources/js/picture.js')->loadedOnRequest(),
+        ], 'mark7651/filament-mediator');
+
+        RichEditor::configureUsing(fn (RichEditor $editor): RichEditor => $editor->saveRelationshipsBeforeChildrenUsing(
+            fn (RichEditor $component, mixed $record) => MediaImagePlugin::sync($component, $record),
+        ));
 
         PathGeneratorFactory::setCustomPathGenerators(MediaLibrary::class, LibraryPathGenerator::class);
 
