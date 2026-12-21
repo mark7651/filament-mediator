@@ -4,7 +4,7 @@
 
 **Blocked by:** 04
 
-**Status:** ready-for-agent
+**Status:** done
 
 - [ ] Details list the places with a link to the record's edit page where the panel has one
 - [ ] The "unused" filter
