@@ -13,8 +13,11 @@ use Mediator\Mediator;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
 use RuntimeException;
+use Spatie\Image\Enums\Fit;
+use Spatie\Image\Image;
 use Spatie\MediaLibrary\Conversions\FileManipulator;
 use Spatie\MediaLibrary\MediaCollections\Models\Media as SpatieMedia;
+use Throwable;
 
 class Upload
 {
@@ -59,15 +62,17 @@ class Upload
 
         config()->set('media-library.max_file_size', self::ceiling((string) $file->getMimeType()));
 
-        $stored = MediaLibrary::current()
-            ->addMedia($source)
-            ->preservingOriginal()
-            ->usingName(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME))
-            ->usingFileName(Str::uuid()->toString().'.'.$extension)
-            ->withCustomProperties(array_filter(['width' => $width, 'height' => $height], fn (?int $side): bool => $side !== null))
-            ->toMediaCollection(MediaLibrary::COLLECTION, self::disk());
-
-        self::cleanUp($source, $file);
+        try {
+            $stored = MediaLibrary::current()
+                ->addMedia($source)
+                ->preservingOriginal()
+                ->usingName(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME))
+                ->usingFileName(Str::uuid()->toString().'.'.$extension)
+                ->withCustomProperties(array_filter(['width' => $width, 'height' => $height], fn (?int $side): bool => $side !== null))
+                ->toMediaCollection(MediaLibrary::COLLECTION, self::disk());
+        } finally {
+            self::cleanUp($source, $file);
+        }
 
         return self::filled(self::ours($stored), $file);
     }
@@ -84,7 +89,12 @@ class Upload
         $gone = $media->getPathRelativeToRoot();
         $name = Str::uuid()->toString().'.'.$extension;
 
-        $disk->putFileAs($directory, new File($source), $name);
+        try {
+            $disk->putFileAs($directory, new File($source), $name);
+        } finally {
+            self::cleanUp($source, $new);
+        }
+
         $disk->delete($gone);
         $disk->deleteDirectory($directory.'/conversions');
 
@@ -99,8 +109,6 @@ class Upload
             'custom_properties' => $properties,
             'generated_conversions' => [],
         ])->save();
-
-        self::cleanUp($source, $new);
 
         app(FileManipulator::class)->createDerivedFiles($media);
 
@@ -153,7 +161,67 @@ class Upload
             return [self::withoutScripts($path), $extension];
         }
 
+        if (in_array($type, self::redrawable(), strict: true)) {
+            return self::redrawn($path, $type, $extension);
+        }
+
         return [$path, $extension];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function redrawable(): array
+    {
+        return ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    /**
+     * @return array{0: string, 1: string}
+     */
+    private static function redrawn(string $path, string $type, string $extension): array
+    {
+        $target = config()->get('mediator.pictures.redraw');
+        $target = is_string($target) && $target !== '' ? $target : $extension;
+        $longest = config()->integer('mediator.pictures.longest_side');
+        [$width, $height] = self::measure($path);
+
+        $asItIs = $target === $extension
+            && max($width ?? 0, $height ?? 0) <= $longest
+            && ! self::liesOnItsSide($path);
+
+        if ($asItIs) {
+            return [$path, $extension];
+        }
+
+        $drawn = (string) tempnam(sys_get_temp_dir(), 'mediator');
+        @unlink($drawn);
+        $drawn .= '.'.$target;
+
+        try {
+            Image::useImageDriver(config()->string('media-library.image_driver'))
+                ->loadFile($path)
+                ->fit(Fit::Max, $longest, $longest)
+                ->quality(config()->integer('mediator.pictures.quality'))
+                ->save($drawn);
+        } catch (Throwable $e) {
+            @unlink($drawn);
+
+            throw $e;
+        }
+
+        return [$drawn, $target];
+    }
+
+    private static function liesOnItsSide(string $path): bool
+    {
+        if (! function_exists('exif_read_data')) {
+            return false;
+        }
+
+        $exif = @exif_read_data($path);
+
+        return is_array($exif) && (int) ($exif['Orientation'] ?? 1) > 1;
     }
 
     private static function cleanUp(string $source, UploadedFile $file): void

@@ -47,6 +47,7 @@ return [
     'pictures' => [
         'longest_side' => 2560,
         'quality' => 82,
+        'redraw' => null,
     ],
 
     'conversions' => [
