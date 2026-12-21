@@ -60,12 +60,35 @@ class ImageMetadata
             }
 
             if ($marker === 0xDA) {
-                $end = strrpos($bytes, "\xFF\xD9");
+                $start = $at;
+                $at += $size;
 
-                return $end === false || $end < $at ? null : $kept.substr($bytes, $at, $end + 2 - $at);
+                while ($at + 1 < $length) {
+                    if ($bytes[$at] !== "\xFF") {
+                        $at++;
+
+                        continue;
+                    }
+
+                    $next = ord($bytes[$at + 1]);
+
+                    if ($next === 0x00 || ($next >= 0xD0 && $next <= 0xD7)) {
+                        $at += 2;
+                    } elseif ($next === 0xFF) {
+                        $at++;
+                    } else {
+                        break;
+                    }
+                }
+
+                $kept .= substr($bytes, $start, $at - $start);
+
+                continue;
             }
 
-            if (! in_array($marker, [0xE1, 0xED, 0xFE], true)) {
+            $isMultiPicture = $marker === 0xE2 && substr($bytes, $at + 4, 4) === "MPF\x00";
+
+            if (! in_array($marker, [0xE1, 0xED, 0xFE], true) && ! $isMultiPicture) {
                 $kept .= substr($bytes, $at, $size);
             }
 

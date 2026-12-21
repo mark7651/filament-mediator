@@ -4,6 +4,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Mediator\Models\Media;
+use Mediator\Uploads\ImageMetadata;
 use Mediator\Uploads\Upload;
 
 beforeEach(function () {
@@ -310,4 +311,44 @@ it('never stores metadata it could not walk past: it redraws the image or refuse
 
     expect($stored)->not->toContain('GPS-LAT')
         ->and(leftovers())->toBe($before);
+});
+
+function segment(int $marker, string $payload): string
+{
+    return "\xFF".chr($marker).pack('n', strlen($payload) + 2).$payload;
+}
+
+function twoScanJpeg(string $between = '', string $afterFirstScan = ''): string
+{
+    $head = "\xFF\xD8".segment(0xE0, "JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00")
+        .segment(0xC2, "\x08\x00\x08\x00\x08\x01\x01\x11\x00");
+    $scan = segment(0xDA, "\x01\x01\x00\x00\x3F\x00")."\x12\xFF\x00\x34\xFF\xD3\x56";
+
+    return $head.$scan.$between.segment(0xDA, "\x01\x01\x00\x01\x3F\x00")."\x78\xFF\x00\x9A"."\xFF\xD9".$afterFirstScan;
+}
+
+it('strips an APPn segment sitting between the scans of a progressive jpeg and keeps the entropy data', function () {
+    $mark = segment(0xE1, "Exif\x00\x00GPS-LAT-48.8584");
+    $walked = ImageMetadata::stripped(twoScanJpeg($mark), 'image/jpeg');
+
+    expect($walked)->toBe(twoScanJpeg());
+});
+
+it('strips an MPF segment and the embedded image after the end of a jpeg', function () {
+    $plain = drawnImage('jpeg', 800, 600);
+    $pixels = (string) file_get_contents($plain->getRealPath());
+    $embedded = "\xFF\xD8".segment(0xE1, "Exif\x00\x00GPS-LAT-48.8584")."\xFF\xD9";
+    $mpf = segment(0xE2, "MPF\x00GPS-LAT-MPF");
+    file_put_contents($plain->getRealPath(), substr($pixels, 0, 2).$mpf.substr($pixels, 2).$embedded);
+
+    $stored = bytesOnDisk(Upload::store($plain));
+
+    expect($stored)->toBe($pixels);
+});
+
+it('keeps an ICC profile segment of a jpeg', function () {
+    $icc = segment(0xE2, "ICC_PROFILE\x00\x01\x01profile");
+    $bytes = twoScanJpeg($icc);
+
+    expect(ImageMetadata::stripped($bytes, 'image/jpeg'))->toBe($bytes);
 });
