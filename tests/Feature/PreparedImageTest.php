@@ -270,3 +270,44 @@ it('refuses a raster image whose header gives no sides', function () {
 
     expect($message)->toBe(__('mediator::media.refused.broken', ['name' => 'flat.png']));
 });
+
+it('stores a jpeg with fill bytes and data after its end with no metadata and no trailing data', function () {
+    $plain = drawnImage('jpeg', 800, 600);
+    $pixels = (string) file_get_contents($plain->getRealPath());
+    $payload = "Exif\x00\x00GPS-LAT-48.8584";
+    $bytes = substr($pixels, 0, 2)."\xFF\xFF\xFF\xFF\xE1".pack('n', strlen($payload) + 2).$payload.substr($pixels, 2).'TRAILING-GPS-LAT';
+    file_put_contents($plain->getRealPath(), $bytes);
+
+    $stored = bytesOnDisk(Upload::store($plain));
+
+    expect($stored)->toBe($pixels);
+});
+
+it('stores a png with data after its end chunk with no metadata and no trailing data', function () {
+    $plain = drawnImage('png', 300, 200);
+    $pixels = (string) file_get_contents($plain->getRealPath());
+    file_put_contents($plain->getRealPath(), $pixels.'TRAILING-GPS-LAT-48.8584');
+
+    $stored = bytesOnDisk(Upload::store($plain));
+
+    expect($stored)->toBe($pixels);
+});
+
+it('never stores metadata it could not walk past: it redraws the image or refuses it', function () {
+    $plain = drawnImage('png', 300, 200);
+    $pixels = (string) file_get_contents($plain->getRealPath());
+    $chunk = 'GPS-LAT-48.8584';
+    $text = pack('N', strlen($chunk)).'tEXt'.$chunk.pack('N', crc32('tEXt'.$chunk));
+    $withoutEnd = substr($pixels, 0, -12);
+    file_put_contents($plain->getRealPath(), substr($withoutEnd, 0, 33).$text.substr($withoutEnd, 33));
+    $before = leftovers();
+
+    try {
+        $stored = bytesOnDisk(Upload::store($plain));
+    } catch (ValidationException) {
+        $stored = '';
+    }
+
+    expect($stored)->not->toContain('GPS-LAT')
+        ->and(leftovers())->toBe($before);
+});
