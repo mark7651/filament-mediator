@@ -11,6 +11,7 @@ use Illuminate\Support\ServiceProvider;
 use Mediator\Console\Install;
 use Mediator\Filament\Forms\MediaImagePlugin;
 use Mediator\Filament\Forms\PictureExtension;
+use Mediator\Filament\Forms\PictureStateCast;
 use Mediator\Models\MediaLibrary;
 use Mediator\Policies\MediaPolicy;
 use Mediator\Support\LibraryPathGenerator;
@@ -35,7 +36,7 @@ class MediatorServiceProvider extends ServiceProvider
         ], 'mark7651/filament-mediator');
 
         RichEditor::configureUsing(fn (RichEditor $editor): RichEditor => $editor
-            ->mutateDehydratedStateUsing(fn (RichEditor $component, mixed $state): mixed => MediaImagePlugin::clean($component, $state))
+            ->stateCast(fn (RichEditor $component): PictureStateCast => new PictureStateCast($component))
             ->saveRelationshipsBeforeChildrenUsing(
                 fn (RichEditor $component, mixed $record) => MediaImagePlugin::sync($component, $record),
             ));
