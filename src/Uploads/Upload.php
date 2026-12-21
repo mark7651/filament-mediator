@@ -9,6 +9,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Mediator\Mediator;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
@@ -162,7 +163,7 @@ class Upload
         }
 
         if (in_array($type, self::redrawable(), strict: true)) {
-            return self::withoutMetadata(...self::redrawn($path, $type, $extension), original: $path);
+            return self::withoutMetadata($path, $type, $extension);
         }
 
         return [$path, $extension];
@@ -179,14 +180,15 @@ class Upload
     /**
      * @return array{0: string, 1: string}
      */
-    private static function redrawn(string $path, string $type, string $extension): array
+    private static function redrawn(string $path, string $type, string $extension, bool $force = false): array
     {
         $target = config()->get('mediator.pictures.redraw');
         $target = is_string($target) && $target !== '' ? $target : $extension;
         $longest = config()->integer('mediator.pictures.longest_side');
         [$width, $height] = self::measure($path, $type);
 
-        $asItIs = $target === $extension
+        $asItIs = ! $force
+            && $target === $extension
             && max($width ?? 0, $height ?? 0) <= $longest
             && ! self::liesOnItsSide($path);
 
@@ -216,12 +218,37 @@ class Upload
     /**
      * @return array{0: string, 1: string}
      */
-    private static function withoutMetadata(string $path, string $extension, string $original): array
+    private static function withoutMetadata(string $original, string $type, string $extension): array
     {
-        $bytes = (string) file_get_contents($path);
-        $clean = ImageMetadata::stripped($bytes, self::mimeOf($extension));
+        $broken = fn (): ValidationException => ValidationException::withMessages(['file' => __('mediator::media.refused.broken', ['name' => basename($original)])]);
 
-        if ($clean === $bytes) {
+        try {
+            [$path, $extension] = self::redrawn($original, $type, $extension);
+        } catch (Throwable) {
+            throw $broken();
+        }
+
+        $clean = ImageMetadata::stripped((string) file_get_contents($path), self::mimeOf($extension));
+
+        if ($clean === null && $path === $original) {
+            try {
+                [$path, $extension] = self::redrawn($original, $type, $extension, force: true);
+            } catch (Throwable) {
+                throw $broken();
+            }
+
+            $clean = ImageMetadata::stripped((string) file_get_contents($path), self::mimeOf($extension));
+        }
+
+        if ($clean === null) {
+            if ($path !== $original) {
+                @unlink($path);
+            }
+
+            throw $broken();
+        }
+
+        if ($clean === file_get_contents($path)) {
             return [$path, $extension];
         }
 
