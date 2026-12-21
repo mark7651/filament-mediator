@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
+use ReflectionMethod;
 use ReflectionProperty;
 
 class Mediator
@@ -95,13 +96,26 @@ class Mediator
 
         $person = auth()->user();
 
-        if ($person === null || ! method_exists($policy, 'scopeView') || static::hooked()) {
+        if ($person === null || ! static::pairs($policy) || static::hooked()) {
             return false;
         }
 
         $policy->scopeView($person, $query);
 
         return true;
+    }
+
+    private static function pairs(mixed $policy): bool
+    {
+        if (! is_object($policy) || ! method_exists($policy, 'scopeView') || ! method_exists($policy, 'view')) {
+            return false;
+        }
+
+        $declarer = fn (string $method): string => (new ReflectionMethod($policy, $method))->getDeclaringClass()->getName();
+        $scope = $declarer('scopeView');
+
+        return $declarer('view') === $scope
+            && (! method_exists($policy, 'before') || $declarer('before') === $scope);
     }
 
     private static function hooked(): bool

@@ -366,10 +366,9 @@ class MediaGrid extends Component
      */
     private function seen(Builder $query): Collection
     {
-        $exact = Mediator::constrain($query);
-        $files = $query->get();
+        Mediator::constrain($query);
 
-        return $exact ? $files : $files->filter(fn (Media $file): bool => $this->mayBeSeen($file))->values();
+        return $query->get()->filter(fn (Media $file): bool => $this->mayBeSeen($file))->values();
     }
 
     private function take(TemporaryUploadedFile $file, ?Media $standingIn = null): ?Media
@@ -404,7 +403,8 @@ class MediaGrid extends Component
 
         if (Mediator::constrain($query)) {
             $total = (clone $query)->toBase()->getCountForPagination();
-            $wall = $query->skip($this->from)->take($this->shown)->get();
+            $wall = $query->skip($this->from)->take($this->shown)->get()
+                ->filter(fn (Media $file): bool => $this->mayBeSeen($file))->values();
         } else {
             $all = $this->seen($query);
             $wall = $all->slice($this->from, $this->shown)->values();
@@ -487,9 +487,9 @@ class MediaGrid extends Component
 
         $files->where($key, $side, $this->openId)->reorder($key, $side === '<' ? 'desc' : 'asc');
 
-        $beside = Mediator::constrain($files)
-            ? $files->first()
-            : $this->seen($files)->first();
+        Mediator::constrain($files);
+
+        $beside = $files->cursor()->first(fn (Media $file): bool => $this->mayBeSeen($file));
 
         if ($beside !== null) {
             $this->open((int) $beside->getKey());

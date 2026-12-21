@@ -11,6 +11,7 @@ use Mediator\Filament\Pages\Library;
 use Mediator\Livewire\MediaGrid;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
+use Mediator\Tests\Fixtures\BeforePolicy;
 use Mediator\Tests\Fixtures\ClosedPolicy;
 use Mediator\Tests\Fixtures\HidingPolicy;
 use Mediator\Tests\Fixtures\Person;
@@ -18,6 +19,7 @@ use Mediator\Tests\Fixtures\QueryPolicy;
 use Mediator\Tests\Fixtures\ReadOnlyPolicy;
 use Mediator\Tests\Fixtures\SelectivePolicy;
 use Mediator\Tests\Fixtures\ShutPolicy;
+use Mediator\Tests\Fixtures\ViewOnlyPolicy;
 use Mediator\Uploads\Upload;
 
 beforeEach(function () {
@@ -624,4 +626,33 @@ it('counts what is left in the library without the files a policy hides', functi
         ->assertSee('file-3')
         ->assertDontSee('secret')
         ->assertSee(__('mediator::media.older', ['count' => 2]));
+});
+
+it('still hides what a policy denies when the policy overrides only view', function (string $policy) {
+    libraryFile('secret');
+    libraryFile('plain');
+    libraryFile('other');
+
+    Gate::policy(Media::class, $policy);
+
+    livewire(MediaGrid::class)
+        ->assertSee('plain')
+        ->assertSee('other')
+        ->assertDontSee('secret');
+})->with([
+    'view only' => ViewOnlyPolicy::class,
+    'before not paired with a scope' => BeforePolicy::class,
+]);
+
+it('walks past a file a policy that overrides only view hides', function () {
+    $first = libraryFile('first');
+    libraryFile('secret');
+    $last = libraryFile('last');
+
+    Gate::policy(Media::class, ViewOnlyPolicy::class);
+
+    livewire(MediaGrid::class)
+        ->call('open', $last->id)
+        ->call('next')
+        ->assertSet('openId', $first->id);
 });
