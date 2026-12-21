@@ -51,7 +51,7 @@ it('places the file the library handed over and writes nothing into a column', f
         ->assertHasNoErrors();
 
     expect($article->refresh()->file('cover')->is($cover))->toBeTrue()
-        ->and(array_keys($article->getAttributes()))->toBe(['id', 'title', 'deleted_at']);
+        ->and(array_keys($article->getAttributes()))->toBe(['id', 'title', 'body', 'deleted_at']);
 });
 
 it('keeps the order of several files and lets one be taken off', function () {
