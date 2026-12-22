@@ -33,11 +33,6 @@ abstract class TestCase extends Orchestra
         $this->artisan('migrate')->run();
     }
 
-    /**
-     * The tables of the library, raised the way a project raises them: the
-     * package hands its migrations over to be published rather than running
-     * them itself, so the bench holds them the way a project would.
-     */
     protected function defineDatabaseMigrations(): void
     {
         (include dirname(__DIR__).'/vendor/spatie/laravel-medialibrary/database/migrations/create_media_table.php.stub')->up();

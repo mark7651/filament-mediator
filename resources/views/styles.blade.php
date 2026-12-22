@@ -730,6 +730,11 @@
         }
     }
 
+    .media .fi-modal-heading,
+    .fi-modal-window.media-modal .fi-modal-heading {
+        text-wrap: balance;
+    }
+
     .fi-fo-rich-editor-content img[data-media-id] {
         height: auto !important;
         max-width: 100%;

@@ -66,6 +66,7 @@ return [
         'add' => 'Add from the library',
         'remove' => 'Take this file off',
         'clear_many' => 'Take every file off',
+        'refused' => 'One of the chosen files is not allowed here.',
     ],
 
     'delete' => [

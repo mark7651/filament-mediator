@@ -104,7 +104,7 @@ it('takes the file off when the editor clears the field', function () {
     expect($article->file('cover'))->toBeNull();
 });
 
-it('writes no place for an id slipped into the state of the field', function () {
+it('refuses an id slipped into the state of the field and saves nothing', function () {
     $article = Article::query()->create();
     $secret = fieldFile('secret');
     $icon = fieldFile('znak', 'application/pdf');
@@ -115,9 +115,34 @@ it('writes no place for an id slipped into the state of the field', function () 
         ->set('data.cover', $secret->id)
         ->set('data.icon', $icon->id)
         ->set('data.gallery', [$secret->id, 999])
-        ->call('save');
+        ->call('save')
+        ->assertHasFormErrors(['cover']);
 
     expect(Place::query()->count())->toBe(0);
+});
+
+it('refuses a file of the wrong kind with an error on the field', function () {
+    $article = Article::query()->create();
+    $photograph = fieldFile('foto');
+
+    livewire(ArticleForm::class, ['article' => $article])
+        ->set('data.icon', $photograph->id)
+        ->call('save')
+        ->assertHasFormErrors(['icon']);
+
+    expect($article->file('icon'))->toBeNull();
+});
+
+it('keeps accepting an id already placed on the record', function () {
+    $article = Article::query()->create();
+    $photograph = fieldFile('foto');
+    $article->syncFiles('icon', [$photograph->id]);
+
+    livewire(ArticleForm::class, ['article' => $article])
+        ->call('save')
+        ->assertHasNoFormErrors();
+
+    expect($article->file('icon')->is($photograph))->toBeTrue();
 });
 
 it('opens the library in a modal from the field', function () {

@@ -14,7 +14,9 @@ use Filament\Support\Enums\Width;
 use Filament\Support\Facades\FilamentAsset;
 use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Gate;
 use Mediator\Concerns\HasMediatorFiles;
 use Mediator\Mediator;
@@ -74,6 +76,7 @@ class MediaImagePlugin implements RichContentPlugin
                 ->modalSubmitAction(false)
                 ->modalCancelAction(false)
                 ->modalWidth(Width::SevenExtraLarge)
+                ->extraModalWindowAttributes(['class' => 'media-modal'])
                 ->authorize(fn (): bool => Gate::allows('viewAny', Mediator::model()))
                 ->modalContent(fn (RichEditor $component): View => view('mediator::editor-library', [
                     'key' => $component->getKey(),
@@ -170,12 +173,12 @@ class MediaImagePlugin implements RichContentPlugin
         $record = $editor->getRecord();
 
         $placed = $record !== null && $record->exists && method_exists($record, 'places')
-            ? $record->places()->where('field', $editor->getName())->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all()
+            ? self::ids($record->places()->where('field', $editor->getName()))
             : [];
 
         $seen = array_values(array_unique(array_filter(array_column(self::imagesIn($document), 'id'))));
         $mayLook = Gate::allows('viewAny', Mediator::model());
-        $allowed = $mayLook ? array_map(fn (Media $file): int => (int) $file->getKey(), self::viewable(array_values(array_diff($seen, $placed)))) : [];
+        $allowed = $mayLook ? self::allowedIds($seen, $placed) : [];
 
         $document = self::rewrite($document, function (array $attrs) use ($placed, $allowed): ?array {
             if (! array_key_exists('mediaId', $attrs)) {
@@ -314,14 +317,33 @@ class MediaImagePlugin implements RichContentPlugin
         }
 
         $name = $editor->getName();
-        $placed = Place::query()->whereMorphedTo('holder', $record)->where('field', $name)->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
+        $placed = self::ids(Place::query()->whereMorphedTo('holder', $record)->where('field', $name));
         $found = self::inside($editor, $state);
-        $allowed = array_map(fn (Media $file): int => (int) $file->getKey(), self::viewable(array_values(array_diff($found, $placed))));
+        $allowed = self::allowedIds($found, $placed);
 
         Place::sync($record, $name, array_values(array_filter(
             $found,
             fn (int $id): bool => in_array($id, $placed, true) || in_array($id, $allowed, true),
         )));
+    }
+
+    /**
+     * @param  Builder<Place>|Relation<Place, *, *>  $places
+     * @return list<int>
+     */
+    private static function ids(Builder|Relation $places): array
+    {
+        return $places->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
+    }
+
+    /**
+     * @param  list<int>  $wanted
+     * @param  list<int>  $placed
+     * @return list<int>
+     */
+    private static function allowedIds(array $wanted, array $placed): array
+    {
+        return array_map(fn (Media $file): int => (int) $file->getKey(), self::viewable(array_values(array_diff($wanted, $placed))));
     }
 
     /**
