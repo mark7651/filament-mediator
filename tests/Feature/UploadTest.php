@@ -259,6 +259,35 @@ it('refuses a broken gif and takes a good one as it is', function () {
     expect(Storage::disk('public')->get($file->getPathRelativeToRoot()))->toBe($bytes);
 });
 
+it('refuses a gif cut off partway', function (float $part) {
+    $canvas = imagecreatetruecolor(80, 60);
+
+    foreach (range(0, 400) as $dot) {
+        imagesetpixel($canvas, $dot * 7 % 80, $dot * 11 % 60, $dot * 40_000);
+    }
+
+    ob_start();
+    imagegif($canvas);
+    $bytes = (string) ob_get_clean();
+    $cut = UploadedFile::fake()->createWithContent('obrizanyi.gif', substr($bytes, 0, (int) (strlen($bytes) * $part)));
+
+    expect(refusal(fn () => Upload::store($cut)))->toBe(__('mediator::media.refused.broken', ['name' => 'obrizanyi.gif']));
+})->with([0.5, 0.75, 0.98]);
+
+it('counts every frame of an animation when imagick unpacks them all', function () {
+    $picture = UploadedFile::fake()->image('kadr.gif', 100, 100);
+    $still = (string) file_get_contents($picture->getRealPath());
+    $start = 13 + 3 * 2 ** ((ord($still[10]) & 7) + 1);
+    $moving = UploadedFile::fake()->createWithContent('rukh.gif', substr($still, 0, $start).str_repeat(substr($still, $start, -1), 5).';');
+    config()->set('mediator.pictures.max_pixels', 40_000);
+
+    config()->set('media-library.image_driver', 'imagick');
+    expect(refusal(fn () => Upload::store($moving)))->toBe(__('mediator::media.refused.pixels', ['name' => 'rukh.gif', 'limit' => 0.0]));
+
+    config()->set('media-library.image_driver', 'gd');
+    expect(Upload::store($moving)->width)->toBe(100);
+});
+
 it('replaces a file only by one of the same kind', function () {
     $file = Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200));
     $was = $file->getPathRelativeToRoot();

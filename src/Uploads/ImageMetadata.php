@@ -132,6 +132,61 @@ class ImageMetadata
         return null;
     }
 
+    /**
+     * @return list<int>|null
+     */
+    public static function gifFrameAreas(string $bytes): ?array
+    {
+        $length = strlen($bytes);
+
+        if ($length < 13 || ! in_array(substr($bytes, 0, 6), ['GIF87a', 'GIF89a'], true)) {
+            return null;
+        }
+
+        $at = 13 + self::gifPaletteBytes($bytes[10]);
+        $areas = [];
+
+        while ($at < $length) {
+            $block = $bytes[$at];
+
+            if ($block === "\x3B") {
+                return $areas === [] ? null : $areas;
+            }
+
+            if ($block === "\x00") {
+                $at++;
+
+                continue;
+            }
+
+            if ($block === "\x21") {
+                $at += 2;
+            } elseif ($block === "\x2C" && $at + 10 < $length) {
+                $areas[] = unpack('v', $bytes, $at + 5)[1] * unpack('v', $bytes, $at + 7)[1];
+                $at += 11 + self::gifPaletteBytes($bytes[$at + 9]);
+            } else {
+                return null;
+            }
+
+            while ($at < $length && $bytes[$at] !== "\x00") {
+                $at += ord($bytes[$at]) + 1;
+            }
+
+            if ($at >= $length) {
+                return null;
+            }
+
+            $at++;
+        }
+
+        return $areas === [] || $at !== $length ? null : $areas;
+    }
+
+    private static function gifPaletteBytes(string $flags): int
+    {
+        return (ord($flags) & 0x80) === 0 ? 0 : 3 * 2 ** ((ord($flags) & 0x07) + 1);
+    }
+
     private static function fromWebp(string $bytes): ?string
     {
         $length = strlen($bytes);

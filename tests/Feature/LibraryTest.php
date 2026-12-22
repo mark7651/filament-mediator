@@ -691,6 +691,16 @@ it('offers the upload only to those who may add files', function () {
     livewire(MediaGrid::class)->assertDontSeeHtml('wire:model="files"')->assertDontSeeHtml('$refs.picker.click()')->assertDontSee(__('mediator::media.empty'))->assertSee(__('mediator::media.bare'));
 });
 
+it('offers saving and replacing only to those who may change the file', function () {
+    $file = libraryFile();
+
+    livewire(MediaGrid::class)->call('open', $file->id)->assertSeeHtml('wire:click="saveDetails"')->assertSeeHtml('wire:model="replacement"');
+
+    Gate::policy(Media::class, ReadOnlyPolicy::class);
+
+    livewire(MediaGrid::class)->call('open', $file->id)->assertSee($file->name)->assertDontSeeHtml('wire:click="saveDetails"')->assertDontSeeHtml('wire:model="replacement"');
+});
+
 it('tells the editor when the disk does not take a file', function (Closure $fails) {
     $file = libraryFile();
     $disk = Storage::disk('public');

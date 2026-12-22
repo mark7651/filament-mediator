@@ -348,20 +348,22 @@
 
                     <div class="media-details__form">
                         <label class="media-details__label" for="media-title">{{ __('mediator::media.fields.title') }}</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" id="media-title" wire:model="title" />
+                        <x-filament::input.wrapper :disabled="! $canUpdate">
+                            <x-filament::input type="text" id="media-title" wire:model="title" :disabled="! $canUpdate" />
                         </x-filament::input.wrapper>
 
                         <label class="media-details__label" for="media-alt">{{ __('mediator::media.fields.alt') }}</label>
-                        <x-filament::input.wrapper>
-                            <x-filament::input type="text" id="media-alt" wire:model="alt" />
+                        <x-filament::input.wrapper :disabled="! $canUpdate">
+                            <x-filament::input type="text" id="media-alt" wire:model="alt" :disabled="! $canUpdate" />
                         </x-filament::input.wrapper>
 
-                        <div class="media-details__save">
-                            <x-filament::button size="sm" wire:click="saveDetails" wire:loading.attr="disabled">
-                                {{ __('mediator::media.actions.save') }}
-                            </x-filament::button>
-                        </div>
+                        @if ($canUpdate)
+                            <div class="media-details__save">
+                                <x-filament::button size="sm" wire:click="saveDetails" wire:loading.attr="disabled">
+                                    {{ __('mediator::media.actions.save') }}
+                                </x-filament::button>
+                            </div>
+                        @endif
                     </div>
 
                     <div class="media-details__facts">
@@ -385,16 +387,18 @@
                     </div>
 
                     <div class="media-details__deeds">
-                        <x-filament::icon-button
-                            icon="heroicon-m-arrow-path"
-                            :label="__('mediator::media.actions.replace')"
-                            color="gray"
-                            x-on:click="$refs.swap.click()"
-                            wire:loading.attr="disabled"
-                            wire:target="replacement"
-                        />
+                        @if ($canUpdate)
+                            <x-filament::icon-button
+                                icon="heroicon-m-arrow-path"
+                                :label="__('mediator::media.actions.replace')"
+                                color="gray"
+                                x-on:click="$refs.swap.click()"
+                                wire:loading.attr="disabled"
+                                wire:target="replacement"
+                            />
 
-                        <input type="file" wire:model="replacement" x-ref="swap" class="media__picker">
+                            <input type="file" wire:model="replacement" x-ref="swap" class="media__picker">
+                        @endif
 
                         <div class="media-details__copy" x-data="{ copied: false }">
                             <x-filament::icon-button

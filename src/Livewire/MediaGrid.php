@@ -451,6 +451,7 @@ class MediaGrid extends Component
             'places' => $placesOfOpen[0],
             'hidden' => $placesOfOpen[1],
             'canCreate' => Gate::allows('create', Mediator::model()),
+            'canUpdate' => $open !== null && Gate::allows('update', $open),
             'canDelete' => Gate::allows('deleteAny', Mediator::model()),
             'narrowed' => $this->search !== '' || filled($this->type) || $this->unused || $this->from > 0,
         ]);

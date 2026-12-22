@@ -390,8 +390,24 @@ class Upload
             }
 
             $limit = config()->integer('mediator.pictures.max_pixels');
+            $canvas = $size[0] * $size[1];
+            $pixels = $canvas;
 
-            if ($limit < $size[0] * $size[1]) {
+            if ($file->getMimeType() === 'image/gif') {
+                $areas = ImageMetadata::gifFrameAreas((string) file_get_contents((string) $file->getRealPath()));
+
+                if ($areas === null) {
+                    $fail(__('mediator::media.refused.broken', ['name' => $name]));
+
+                    return;
+                }
+
+                if (config()->string('media-library.image_driver') === 'imagick') {
+                    $pixels = array_sum(array_map(fn (int $area): int => max($area, $canvas), $areas));
+                }
+            }
+
+            if ($limit < $pixels) {
                 $fail(__('mediator::media.refused.pixels', ['name' => $name, 'limit' => round($limit / 1_000_000, 1)]));
             }
         };

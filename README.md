@@ -195,7 +195,7 @@ Publish it with `php artisan mediator:install`. The keys:
 | `pictures.longest_side` | Longest side in pixels after preparation. |
 | `pictures.quality` | Quality of drawn pictures and conversions. |
 | `pictures.redraw` | `null` keeps the type. `jpg`, `png` or `webp` redraws every picture to that type. |
-| `pictures.max_pixels` | Refuse a picture with more pixels than this. |
+| `pictures.max_pixels` | Refuse a picture with more pixels than this. With Imagick every frame of an animated GIF counts. |
 | `conversions` | The width, height and fit of each conversion. |
 
 File visibility comes from the disk's own config in `config/filesystems.php`. Search matches the name and the alt text with `LIKE`. It ignores case, except that SQLite does so for Latin letters only.
