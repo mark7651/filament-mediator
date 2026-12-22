@@ -207,10 +207,7 @@ it('keeps the old file when the disk does not take the new one', function () {
     $disk = Storage::disk('public');
     Storage::set('public', Mockery::mock($disk)->shouldReceive('putFileAs')->andReturn(false)->getMock());
 
-    try {
-        Upload::replace($file->fresh(), UploadedFile::fake()->image('dobra.jpg', 300, 200));
-    } catch (Throwable) {
-    }
+    expect(fn () => Upload::replace($file->fresh(), UploadedFile::fake()->image('dobra.jpg', 300, 200)))->toThrow(RuntimeException::class);
 
     expect($disk->exists($was))->toBeTrue()->and($file->fresh()->getPathRelativeToRoot())->toBe($was);
 });

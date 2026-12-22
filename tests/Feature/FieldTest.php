@@ -4,6 +4,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Mediator\Filament\Forms\MediaField;
 use Mediator\Livewire\MediaGrid;
 use Mediator\Models\Media;
@@ -214,4 +215,26 @@ it('saves the rest when a chosen file was deleted meanwhile', function () {
     $form->call('save')->assertHasNoFormErrors();
 
     expect($article->files('gallery')->pluck('id')->all())->toBe([$stays->id]);
+});
+
+it('keeps the old file when a refused one is saved without validation', function () {
+    $article = Article::query()->create();
+    [$old, $photo] = [fieldFile('znak'), fieldFile('foto')];
+    $article->syncFiles('icon', [$old->id]);
+    $form = livewire(ArticleForm::class, ['article' => $article])->set('data.icon', $photo->id)->instance();
+
+    expect(fn () => $form->form->saveRelationships())->toThrow(ValidationException::class);
+
+    expect($article->file('icon')->is($old))->toBeTrue();
+});
+
+it('asks for another file when the only one of a required field was deleted meanwhile', function () {
+    MediaField::configureUsing(fn (MediaField $field) => $field->required($field->getName() === 'gallery'));
+    $article = Article::query()->create();
+    $gone = fieldFile();
+    $article->syncFiles('gallery', [$gone->id]);
+    $form = livewire(ArticleForm::class, ['article' => $article]);
+    $gone->delete();
+
+    $form->call('save')->assertHasFormErrors(['gallery']);
 });

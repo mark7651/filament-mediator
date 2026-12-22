@@ -198,7 +198,7 @@ Publish it with `php artisan mediator:install`. The keys:
 | `pictures.max_pixels` | Refuse a picture with more pixels than this. |
 | `conversions` | The width, height and fit of each conversion. |
 
-File visibility comes from the disk's own config in `config/filesystems.php`. Search matches the name and the alt text with `LIKE`.
+File visibility comes from the disk's own config in `config/filesystems.php`. Search matches the name and the alt text with `LIKE`. It ignores case, except that SQLite does so for Latin letters only.
 
 ## Policy
 

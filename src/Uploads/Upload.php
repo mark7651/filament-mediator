@@ -232,12 +232,10 @@ class Upload
      */
     private static function withoutMetadata(string $original, string $type, string $extension, string $name): array
     {
-        $broken = fn (): ValidationException => self::broken($name);
-
         try {
             [$path, $extension] = self::redrawn($original, $type, $extension);
         } catch (Throwable) {
-            throw $broken();
+            throw self::broken($name);
         }
 
         $clean = ImageMetadata::stripped((string) file_get_contents($path), self::mimeOf($extension));
@@ -246,7 +244,7 @@ class Upload
             try {
                 [$path, $extension] = self::redrawn($original, $type, $extension, force: true);
             } catch (Throwable) {
-                throw $broken();
+                throw self::broken($name);
             }
 
             $clean = ImageMetadata::stripped((string) file_get_contents($path), self::mimeOf($extension));
@@ -257,7 +255,7 @@ class Upload
                 @unlink($path);
             }
 
-            throw $broken();
+            throw self::broken($name);
         }
 
         if ($clean === file_get_contents($path)) {

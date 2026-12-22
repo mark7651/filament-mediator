@@ -731,6 +731,7 @@
     }
 
     .media .fi-modal-heading,
+    .media .fi-modal-description,
     .fi-modal-window.media-modal .fi-modal-heading {
         text-wrap: balance;
     }

@@ -11,6 +11,7 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use Mediator\Concerns\HasMediatorFiles;
 use Mediator\Mediator;
 use Mediator\Models\Media;
@@ -59,9 +60,13 @@ class MediaField extends Field
             }
 
             $ids = array_map('intval', $field->standing($value));
-            $standing = Mediator::model()::query()->whereKey($ids)->pluck('id')->all();
+            $existing = $field->existing($ids);
 
-            if (array_diff($standing, $field->placed($field->getRecord()), $field->allowedIds($ids)) !== []) {
+            if ($ids !== [] && $existing === [] && $field->isRequired()) {
+                $fail(__('validation.required', ['attribute' => $field->getValidationAttribute()]));
+            }
+
+            if (array_diff($existing, $field->taken($ids, $field->getRecord())) !== []) {
                 $fail(__('mediator::media.field.refused'));
             }
         });
@@ -72,7 +77,13 @@ class MediaField extends Field
             }
 
             $ids = array_map('intval', $field->standing($field->getState()));
-            $ids = array_values(array_intersect($ids, [...$field->placed($record), ...$field->allowedIds($ids)]));
+            $taken = $field->taken($ids, $record);
+
+            if (array_diff($field->existing($ids), $taken) !== []) {
+                throw ValidationException::withMessages([$field->getStatePath() => __('mediator::media.field.refused')]);
+            }
+
+            $ids = array_values(array_intersect($ids, $taken));
 
             Place::sync($record, $field->getName(), $field->isMultiple() ? $ids : array_slice($ids, 0, 1));
         });
@@ -221,29 +232,28 @@ class MediaField extends Field
 
     /**
      * @param  array<int, int>  $ids
-     * @return list<int>
+     * @return array<int, int>
      */
-    private function allowedIds(array $ids): array
+    private function existing(array $ids): array
     {
-        return array_map(fn (Media $file): int => (int) $file->getKey(), $this->allowed($ids));
+        return Mediator::model()::query()->whereKey($ids)->pluck('id')->all();
     }
 
     /**
-     * @return list<int>
+     * @param  array<int, int>  $ids
+     * @return array<int, int>
      */
-    private function placed(mixed $record): array
+    private function taken(array $ids, mixed $record): array
     {
+        $allowed = array_map(fn (Media $file): int => (int) $file->getKey(), $this->allowed($ids));
+
         if (! $record instanceof Model || ! $record->exists) {
-            return [];
+            return $allowed;
         }
 
-        return Place::query()
-            ->whereMorphedTo('holder', $record)
-            ->where('field', $this->getName())
-            ->pluck('media_id')
-            ->map(fn (mixed $id): int => (int) $id)
-            ->values()
-            ->all();
+        $placed = Place::query()->whereMorphedTo('holder', $record)->where('field', $this->getName())->pluck('media_id');
+
+        return [...$allowed, ...$placed->map(fn (mixed $id): int => (int) $id)->all()];
     }
 
     public function getChooseAction(): Action
