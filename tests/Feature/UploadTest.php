@@ -1,12 +1,16 @@
 <?php
 
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use League\Flysystem\UnableToWriteFile;
 use Mediator\Mediator;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
 use Mediator\Uploads\Upload;
+use Spatie\MediaLibrary\Conversions\FileManipulator;
+use Spatie\MediaLibrary\MediaCollections\Exceptions\DiskCannotBeAccessed;
 
 beforeEach(function () {
     Storage::fake('public');
@@ -207,9 +211,23 @@ it('keeps the old file when the disk does not take the new one', function () {
     $disk = Storage::disk('public');
     Storage::set('public', Mockery::mock($disk)->shouldReceive('putFileAs')->andReturn(false)->getMock());
 
-    expect(fn () => Upload::replace($file->fresh(), UploadedFile::fake()->image('dobra.jpg', 300, 200)))->toThrow(RuntimeException::class);
+    expect(fn () => Upload::replace($file->fresh(), UploadedFile::fake()->image('dobra.jpg', 300, 200)))->toThrow(DiskCannotBeAccessed::class);
 
     expect($disk->exists($was))->toBeTrue()->and($file->fresh()->getPathRelativeToRoot())->toBe($was);
+});
+
+it('keeps the file and reports the failure when only its thumbnail cannot be written', function () {
+    Exceptions::fake();
+    $this->mock(FileManipulator::class)->shouldReceive('createDerivedFiles')->andThrow(UnableToWriteFile::atLocation('conversions'));
+
+    $file = Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200));
+    $again = Upload::replace($file->fresh(), UploadedFile::fake()->image('nova.jpg', 90, 90));
+
+    expect(Media::query()->count())->toBe(1)
+        ->and($again->width)->toBe(90)
+        ->and(Storage::disk('public')->exists($again->getPathRelativeToRoot()))->toBeTrue();
+
+    Exceptions::assertReportedCount(2);
 });
 
 it('replaces on a disk that throws', function () {
@@ -226,4 +244,29 @@ it('refuses a drawing that cannot be read', function () {
 
     expect(fn () => Upload::store(new UploadedFile($path, 'z.svg', 'image/svg+xml', null, true)))->toThrow(ValidationException::class)
         ->and(Media::query()->count())->toBe(0);
+});
+
+it('refuses a broken gif and takes a good one as it is', function () {
+    $good = UploadedFile::fake()->image('dobra.gif', 30, 20);
+    $bytes = (string) file_get_contents($good->getRealPath());
+    $broken = UploadedFile::fake()->createWithContent('bytyi.gif', substr($bytes, 0, 13));
+
+    expect(refusal(fn () => Upload::store($broken)))->toBe(__('mediator::media.refused.broken', ['name' => 'bytyi.gif']))
+        ->and(Media::query()->count())->toBe(0);
+
+    $file = Upload::store($good);
+
+    expect(Storage::disk('public')->get($file->getPathRelativeToRoot()))->toBe($bytes);
+});
+
+it('replaces a file only by one of the same kind', function () {
+    $file = Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200));
+    $was = $file->getPathRelativeToRoot();
+    $document = UploadedFile::fake()->createWithContent('dohovir.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF");
+
+    expect(refusal(fn () => Upload::replace($file, $document)))->toBe(__('mediator::media.refused.kind'))
+        ->and(Storage::disk('public')->exists($was))->toBeTrue()
+        ->and($file->fresh()->mime_type)->toBe('image/jpeg');
+
+    expect(Upload::replace($file->fresh(), UploadedFile::fake()->image('dobra.png', 30, 20))->mime_type)->toBe('image/png');
 });

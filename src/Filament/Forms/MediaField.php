@@ -12,6 +12,7 @@ use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
+use LogicException;
 use Mediator\Concerns\HasMediatorFiles;
 use Mediator\Mediator;
 use Mediator\Models\Media;
@@ -51,6 +52,12 @@ class MediaField extends Field
         });
 
         $this->afterStateHydrated(static function (MediaField $field, mixed $state): void {
+            $model = $field->getModel();
+
+            if ($model !== null && ! in_array(HasMediatorFiles::class, class_uses_recursive($model), true) && $field->isVisible() && ! $field->isDehydrated()) {
+                throw new LogicException('The field '.$field->getName().' keeps its files on '.$model.'. Add the trait '.HasMediatorFiles::class.' to that model.');
+            }
+
             $field->state($field->isMultiple() ? $field->standing($state) : (blank($state) || is_array($state) ? null : $state));
         });
 
@@ -278,6 +285,7 @@ class MediaField extends Field
                 'key' => $component->getKey(),
                 'takes' => $component->getTakes(),
                 'many' => $component->isMultiple(),
+                'standing' => array_map('intval', $component->standing($component->getState())),
             ]));
     }
 

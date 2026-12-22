@@ -10,13 +10,16 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use League\Flysystem\FilesystemException;
 use Mediator\Mediator;
 use Mediator\Models\Media;
 use Mediator\Models\MediaLibrary;
 use RuntimeException;
+use Spatie\Image\Drivers\ImageDriver;
 use Spatie\Image\Enums\Fit;
 use Spatie\Image\Image;
 use Spatie\MediaLibrary\Conversions\FileManipulator;
+use Spatie\MediaLibrary\MediaCollections\Exceptions\DiskCannotBeAccessed;
 use Spatie\MediaLibrary\MediaCollections\Models\Media as SpatieMedia;
 use Throwable;
 
@@ -61,6 +64,8 @@ class Upload
         [$source, $extension] = self::prepared($file);
         [$width, $height] = self::measure($source, (string) $file->getMimeType());
 
+        $name = Str::uuid()->toString().'.'.$extension;
+
         config()->set('media-library.max_file_size', self::ceiling((string) $file->getMimeType()));
 
         try {
@@ -68,9 +73,13 @@ class Upload
                 ->addMedia($source)
                 ->preservingOriginal()
                 ->usingName(pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME))
-                ->usingFileName(Str::uuid()->toString().'.'.$extension)
+                ->usingFileName($name)
                 ->withCustomProperties(array_filter(['width' => $width, 'height' => $height], fn (?int $side): bool => $side !== null))
                 ->toMediaCollection(MediaLibrary::COLLECTION, self::disk());
+        } catch (DiskCannotBeAccessed|FilesystemException $e) {
+            $stored = Mediator::model()::query()->where('file_name', $name)->first() ?? throw $e;
+
+            report($e);
         } finally {
             self::cleanUp($source, $file);
         }
@@ -82,6 +91,10 @@ class Upload
     {
         self::refuseUnlessTaken($new);
 
+        if (self::kind((string) $new->getMimeType()) !== self::kind((string) $media->mime_type)) {
+            throw ValidationException::withMessages(['file' => __('mediator::media.refused.kind')]);
+        }
+
         [$source, $extension] = self::prepared($new);
         [$width, $height] = self::measure($source, (string) $new->getMimeType());
 
@@ -92,7 +105,7 @@ class Upload
 
         try {
             if ($disk->putFileAs($directory, new File($source), $name) === false) {
-                throw new RuntimeException('The disk '.$media->disk.' did not take the new file. The old one is kept.');
+                throw DiskCannotBeAccessed::create($media->disk);
             }
         } finally {
             self::cleanUp($source, $new);
@@ -102,21 +115,33 @@ class Upload
             ->merge(array_filter(['width' => $width, 'height' => $height], fn (?int $side): bool => $side !== null))
             ->all();
 
-        $media->forceFill(['file_name' => $name])->saveQuietly();
-
-        $media->forceFill([
+        $facts = [
             'mime_type' => $disk->mimeType($directory.'/'.$name),
             'size' => $disk->size($directory.'/'.$name),
             'custom_properties' => $properties,
             'generated_conversions' => [],
-        ])->save();
+        ];
 
-        $disk->delete($gone);
-        $disk->deleteDirectory($directory.'/conversions');
+        $media->forceFill(['file_name' => $name])->saveQuietly();
+        $media->forceFill($facts)->save();
 
-        app(FileManipulator::class)->createDerivedFiles($media);
+        try {
+            $disk->delete($gone);
+            $disk->deleteDirectory($directory.'/conversions');
+
+            app(FileManipulator::class)->createDerivedFiles($media);
+        } catch (DiskCannotBeAccessed|FilesystemException $e) {
+            report($e);
+        }
 
         return self::filled(self::ours($media->refresh()), $new);
+    }
+
+    private static function kind(string $type): string
+    {
+        $kind = Str::before($type, '/');
+
+        return in_array($kind, ['image', 'video', 'audio'], strict: true) ? $kind : 'document';
     }
 
     private static function scratch(): string
@@ -176,6 +201,14 @@ class Upload
             return self::withoutMetadata($path, $type, $extension, $file->getClientOriginalName());
         }
 
+        if ($type === 'image/gif') {
+            try {
+                self::opened($path);
+            } catch (Throwable) {
+                throw self::broken($file->getClientOriginalName());
+            }
+        }
+
         return [$path, $extension];
     }
 
@@ -203,7 +236,7 @@ class Upload
             && ! self::liesOnItsSide($path);
 
         if ($asItIs) {
-            Image::useImageDriver(config()->string('media-library.image_driver'))->loadFile($path);
+            self::opened($path);
 
             return [$path, $extension];
         }
@@ -213,8 +246,7 @@ class Upload
         $drawn .= '.'.$target;
 
         try {
-            Image::useImageDriver(config()->string('media-library.image_driver'))
-                ->loadFile($path)
+            self::opened($path)
                 ->fit(Fit::Max, $longest, $longest)
                 ->quality(config()->integer('mediator.pictures.quality'))
                 ->save($drawn);
@@ -282,6 +314,11 @@ class Upload
         return (string) array_search($extension, self::types(), strict: true);
     }
 
+    private static function opened(string $path): ImageDriver
+    {
+        return Image::useImageDriver(config()->string('media-library.image_driver'))->loadFile($path);
+    }
+
     private static function liesOnItsSide(string $path): bool
     {
         if (! function_exists('exif_read_data')) {
@@ -339,7 +376,7 @@ class Upload
     private static function withinItsPixels(): Closure
     {
         return function (string $attribute, mixed $file, Closure $fail): void {
-            if (! $file instanceof UploadedFile || ! in_array((string) $file->getMimeType(), self::redrawable(), strict: true)) {
+            if (! $file instanceof UploadedFile || ! in_array((string) $file->getMimeType(), [...self::redrawable(), 'image/gif'], strict: true)) {
                 return;
             }
 

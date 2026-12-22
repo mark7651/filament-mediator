@@ -121,7 +121,7 @@
             })
         },
         take(files) {
-            if (! files.length) {
+            if (! files.length || ! @js($canCreate)) {
                 return
             }
 
@@ -136,7 +136,7 @@
             )
         },
     }"
-    x-on:dragover.prevent="dragging = true"
+    x-on:dragover.prevent="dragging = @js($canCreate)"
     x-on:dragleave.prevent="dragging = false"
     x-on:drop.prevent="dragging = false; take($event.dataTransfer.files)"
     x-on:keydown.window.escape="walking($event) && shut()"
@@ -192,11 +192,13 @@
                 </x-filament::button>
             @endif
 
-            <x-filament::button icon="heroicon-m-arrow-up-tray" x-on:click="$refs.picker.click()">
-                {{ __('mediator::media.actions.upload') }}
-            </x-filament::button>
+            @if ($canCreate)
+                <x-filament::button icon="heroicon-m-arrow-up-tray" x-on:click="$refs.picker.click()">
+                    {{ __('mediator::media.actions.upload') }}
+                </x-filament::button>
 
-            <input type="file" @if (! $picking || $many) multiple @endif wire:model="files" x-ref="picker" class="media__picker">
+                <input type="file" @if (! $picking || $many) multiple @endif wire:model="files" x-ref="picker" class="media__picker">
+            @endif
         </div>
     </div>
 
@@ -218,7 +220,7 @@
                 @forelse ($wall as $file)
                     @include('mediator::card', ['file' => $file, 'deed' => $deed, 'open' => $openId === $file->id, 'ticked' => in_array($file->id, $chosen, true)])
                 @empty
-                    <p class="media__empty">{{ __($narrowed ? 'mediator::media.nothing' : 'mediator::media.empty') }}</p>
+                    <p class="media__empty">{{ __(match (true) { $narrowed => 'mediator::media.nothing', $canCreate => 'mediator::media.empty', default => 'mediator::media.bare' }) }}</p>
                 @endforelse
 
                 @for ($number = 1; $number <= $coming; $number++)

@@ -5,6 +5,8 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
+use Illuminate\View\ViewException;
+use Mediator\Concerns\HasMediatorFiles;
 use Mediator\Filament\Forms\MediaField;
 use Mediator\Livewire\MediaGrid;
 use Mediator\Models\Media;
@@ -237,4 +239,30 @@ it('asks for another file when the only one of a required field was deleted mean
     $gone->delete();
 
     $form->call('save')->assertHasFormErrors(['gallery']);
+});
+
+it('names the model that lacks the trait instead of losing its files', function () {
+    MediaField::configureUsing(fn (MediaField $field) => $field->model(Person::class));
+
+    livewire(ArticleForm::class);
+})->throws(ViewException::class, 'Add the trait '.HasMediatorFiles::class);
+
+it('leaves a model without the trait alone when the field saves no places', function (Closure $harmless) {
+    MediaField::configureUsing(fn (MediaField $field) => $harmless($field->model(Person::class)));
+
+    livewire(ArticleForm::class)->assertOk();
+})->with([
+    'hidden' => [fn (MediaField $field) => $field->hidden()],
+    'kept in a column' => [fn (MediaField $field) => $field->dehydrated()],
+]);
+
+it('tells the picker which file the field holds', function () {
+    $article = Article::query()->create();
+    $cover = fieldFile();
+    $article->syncFiles('cover', [$cover->id]);
+
+    $form = livewire(ArticleForm::class, ['article' => $article])
+        ->mountAction(TestAction::make('choose')->schemaComponent('cover'));
+
+    expect($form->instance()->getMountedAction()?->getModalContent()?->getData()['standing'])->toBe([$cover->id]);
 });

@@ -293,6 +293,26 @@
         color: var(--gray-400);
     }
 
+    .media-card__already {
+        display: flex;
+        align-items: center;
+        gap: 0.25rem;
+        margin-top: 0.125rem;
+        font-size: 0.6875rem;
+        font-weight: 500;
+        color: var(--gray-950);
+    }
+
+    .dark .media-card__already {
+        color: white;
+    }
+
+    .media-card__already-sign {
+        flex-shrink: 0;
+        width: 0.75rem;
+        height: 0.75rem;
+    }
+
     .media-ghost {
         display: none;
         overflow: hidden;

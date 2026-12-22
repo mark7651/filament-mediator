@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
+use League\Flysystem\FilesystemException;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
@@ -18,6 +19,7 @@ use Mediator\Models\Media;
 use Mediator\Models\Place;
 use Mediator\Uploads\Upload;
 use Spatie\Image\Exceptions\CouldNotLoadImage;
+use Spatie\MediaLibrary\MediaCollections\Exceptions\DiskCannotBeAccessed;
 
 class MediaGrid extends Component
 {
@@ -69,6 +71,12 @@ class MediaGrid extends Component
      */
     #[Locked]
     public array $takes = [];
+
+    /**
+     * @var list<int>
+     */
+    #[Locked]
+    public array $standing = [];
 
     public ?string $title = null;
 
@@ -397,6 +405,10 @@ class MediaGrid extends Component
             return $this->refuse($e->validator->errors()->first('file'), $name);
         } catch (CouldNotLoadImage) {
             return $this->refuse(__('mediator::media.refused.broken', ['name' => $name]), $name);
+        } catch (DiskCannotBeAccessed|FilesystemException $e) {
+            report($e);
+
+            return $this->refuse(__('mediator::media.refused.disk'), $name);
         }
     }
 
@@ -438,6 +450,7 @@ class MediaGrid extends Component
             'open' => $open,
             'places' => $placesOfOpen[0],
             'hidden' => $placesOfOpen[1],
+            'canCreate' => Gate::allows('create', Mediator::model()),
             'canDelete' => Gate::allows('deleteAny', Mediator::model()),
             'narrowed' => $this->search !== '' || filled($this->type) || $this->unused || $this->from > 0,
         ]);

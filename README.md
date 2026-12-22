@@ -80,7 +80,7 @@ A file over the size limit, or of a type the library does not take, is refused w
 
 ## The picker field
 
-Add the trait to every model that holds files. The host table needs no new columns.
+Add the trait to every model that holds files. The host table needs no new columns. A form with the field on a model without the trait fails with an error that names the model.
 
 ```php
 use Illuminate\Database\Eloquent\Model;

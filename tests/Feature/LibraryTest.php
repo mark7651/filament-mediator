@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use League\Flysystem\UnableToWriteFile;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Mediator\Filament\Pages\Library;
 use Mediator\Livewire\MediaGrid;
@@ -680,4 +681,37 @@ it('pages a large library in the database while a Gate before hook is present an
     $wall->assertSee('file-499')->assertDontSee('secret')->assertDontSee('file-470');
 
     expect($hydrated)->toBeLessThanOrEqual(30);
+});
+
+it('offers the upload only to those who may add files', function () {
+    livewire(MediaGrid::class)->assertSeeHtml('wire:model="files"')->assertSeeHtml('$refs.picker.click()');
+
+    Gate::policy(Media::class, ReadOnlyPolicy::class);
+
+    livewire(MediaGrid::class)->assertDontSeeHtml('wire:model="files"')->assertDontSeeHtml('$refs.picker.click()')->assertDontSee(__('mediator::media.empty'))->assertSee(__('mediator::media.bare'));
+});
+
+it('tells the editor when the disk does not take a file', function (Closure $fails) {
+    $file = libraryFile();
+    $disk = Storage::disk('public');
+    $broken = Mockery::mock($disk);
+    $fails($broken->shouldReceive('put', 'putFileAs'));
+    Storage::set('public', $broken);
+
+    livewire(MediaGrid::class)->set('files', [libraryPicture('nova.jpg')])->assertNotified(__('mediator::media.refused.disk'));
+    livewire(MediaGrid::class)->call('open', $file->id)->set('replacement', libraryPicture('nova.jpg'))->assertNotified(__('mediator::media.refused.disk'));
+
+    expect(Media::query()->count())->toBe(1)->and($disk->exists($file->fresh()->getPathRelativeToRoot()))->toBeTrue();
+})->with([
+    'answers false' => [fn ($call) => $call->andReturn(false)],
+    'throws' => [fn ($call) => $call->andThrow(UnableToWriteFile::atLocation('media'))],
+]);
+
+it('marks the files that already stand in the field', function () {
+    [$one, $two] = [libraryFile('odyn'), libraryFile('dva')];
+
+    $wall = livewire(MediaGrid::class, ['picking' => true, 'standing' => [$one->id]]);
+
+    expect(substr_count($wall->html(), __('mediator::media.already')))->toBe(1);
+    livewire(MediaGrid::class)->assertDontSee(__('mediator::media.already'));
 });

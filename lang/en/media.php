@@ -3,8 +3,10 @@
 return [
     'plural_title' => 'Media library',
     'empty' => 'The library is empty. Drag the first file here.',
+    'bare' => 'The library is empty.',
     'search' => 'Search by name or description',
-    'unused' => 'Standing nowhere',
+    'already' => 'Already chosen',
+    'unused' => 'Unused',
     'nothing' => 'Nothing found. Try another search or take the filters off.',
     'drop' => 'Drop the files to upload them',
     'uploading' => 'Uploading',
@@ -18,6 +20,8 @@ return [
         'in_use' => 'The file :name is used and was not deleted.',
         'skipped' => 'Used files left in place: :count',
         'type' => 'The library does not take files of this kind.',
+        'kind' => 'A file can only be replaced by one of the same kind: an image by an image, a document by a document.',
+        'disk' => 'The file could not be saved to the disk. Try again or contact the administrator.',
         'weight' => 'The file :name is heavier than :limit MB.',
         'pixels' => 'The image :name has more than :limit megapixels.',
         'broken' => 'The file :name is broken: the image could not be read.',
@@ -38,7 +42,7 @@ return [
     ],
 
     'taken' => 'Uploaded :when',
-    'standing' => '{0}stands nowhere|{1}stands in one record|[2,*]stands in :count records',
+    'standing' => '{0}unused|{1}used in one record|[2,*]used in :count records',
     'elsewhere' => '{1}and in one record more|[2,*]and in :count records more',
 
     'actions' => [

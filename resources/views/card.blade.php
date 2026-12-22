@@ -5,10 +5,11 @@
         str_starts_with($type, 'audio/') => 'heroicon-o-musical-note',
         default => 'heroicon-o-document',
     };
+    $already = in_array($file->id, $standing, true);
 @endphp
 
 <div
-    class="media-card @if ($open) media-card--open @endif"
+    class="media-card @if ($open || ($already && ! $many)) media-card--open @endif"
     data-file="{{ $file->id }}"
     wire:key="file-{{ $file->id }}"
     wire:click="{{ $deed }}({{ $file->id }})"
@@ -60,6 +61,13 @@
 
             {{ \Illuminate\Support\Number::fileSize((int) $file->size, precision: 1) }}
         </p>
+
+        @if ($already)
+            <p class="media-card__already">
+                @svg('heroicon-m-check', 'media-card__already-sign')
+                {{ __('mediator::media.already') }}
+            </p>
+        @endif
 
         @if (! $picking)
             <p class="media-card__facts">{{ trans_choice('mediator::media.standing', (int) $file->places_count, ['count' => (int) $file->places_count]) }}</p>
