@@ -1,13 +1,18 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
     "name": "mark7651/filament-mediator",
-    "description": "A media library for Filament panels: a wall of files, a form field and an editor button.",
+    "description": "A media library for Filament 5 panels on spatie/laravel-medialibrary: a library page, a picker field, a rich editor picture button and usage tracking.",
     "type": "library",
     "keywords": [
         "laravel",
         "filament",
+        "filament-plugin",
         "media",
         "media-library",
+        "medialibrary",
+        "spatie",
+        "file-picker",
+        "rich-editor",
         "livewire"
     ],
     "homepage": "https://github.com/mark7651/filament-mediator",
@@ -32,6 +37,7 @@
         "spatie/laravel-medialibrary": "^11.0"
     },
     "require-dev": {
+        "larastan/larastan": "^3.0",
         "laravel/pint": "^1.30",
         "orchestra/testbench": "^11.0",
         "pestphp/pest": "^5.1"
@@ -60,5 +66,10 @@
         "sort-packages": true
     },
     "minimum-stability": "stable",
-    "prefer-stable": true
+    "prefer-stable": true,
+    "scripts": {
+        "test": "pest",
+        "analyse": "phpstan analyse",
+        "format": "pint"
+    }
 }

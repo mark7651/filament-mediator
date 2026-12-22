@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Gate;
 use Mediator\Concerns\HasMediatorFiles;
 use Mediator\Mediator;
 use Mediator\Models\Media;
+use Mediator\Models\Place;
 use Mediator\Uploads\Upload;
 
 class MediaField extends Field
@@ -43,7 +44,7 @@ class MediaField extends Field
                 return;
             }
 
-            $ids = $record->files($field->getName())->pluck('id')->all();
+            $ids = Place::query()->whereMorphedTo('holder', $record)->where('field', $field->getName())->orderBy('position')->orderBy('id')->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
 
             $field->state($field->isMultiple() ? $ids : ($ids[0] ?? null));
         });
@@ -57,7 +58,7 @@ class MediaField extends Field
                 return;
             }
 
-            $placed = $record->places()->where('field', $field->getName())->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
+            $placed = Place::query()->whereMorphedTo('holder', $record)->where('field', $field->getName())->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
             $allowed = array_map(fn (Media $file): int => (int) $file->getKey(), $field->allowed($field->standing($field->getState())));
 
             $ids = array_values(array_filter(
@@ -65,7 +66,7 @@ class MediaField extends Field
                 fn (int $id): bool => in_array($id, $placed, true) || in_array($id, $allowed, true),
             ));
 
-            $record->syncFiles($field->getName(), $field->isMultiple() ? $ids : array_slice($ids, 0, 1));
+            Place::sync($record, $field->getName(), $field->isMultiple() ? $ids : array_slice($ids, 0, 1));
         });
     }
 

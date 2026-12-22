@@ -19,6 +19,7 @@ use Illuminate\Support\Facades\Gate;
 use Mediator\Concerns\HasMediatorFiles;
 use Mediator\Mediator;
 use Mediator\Models\Media;
+use Mediator\Models\Place;
 use Mediator\Uploads\Upload;
 use Tiptap\Core\Extension;
 
@@ -115,6 +116,7 @@ class MediaImagePlugin implements RichContentPlugin
     }
 
     /**
+     * @param  string|array<string, mixed>  $state
      * @return list<int>
      */
     public static function inside(RichEditor $editor, string|array $state): array
@@ -207,6 +209,7 @@ class MediaImagePlugin implements RichContentPlugin
     }
 
     /**
+     * @param  string|array<string, mixed>  $state
      * @return array<string, mixed>
      */
     private static function document(RichEditor $editor, string|array $state): array
@@ -215,6 +218,7 @@ class MediaImagePlugin implements RichContentPlugin
     }
 
     /**
+     * @param  string|array<string, mixed>  $state
      * @return list<array{id: ?int, src: string}>
      */
     private static function picturesIn(RichEditor $editor, string|array $state): array
@@ -310,11 +314,11 @@ class MediaImagePlugin implements RichContentPlugin
         }
 
         $name = $editor->getName();
-        $placed = $record->places()->where('field', $name)->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
+        $placed = Place::query()->whereMorphedTo('holder', $record)->where('field', $name)->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
         $found = self::inside($editor, $state);
         $allowed = array_map(fn (Media $file): int => (int) $file->getKey(), self::viewable(array_values(array_diff($found, $placed))));
 
-        $record->syncFiles($name, array_values(array_filter(
+        Place::sync($record, $name, array_values(array_filter(
             $found,
             fn (int $id): bool => in_array($id, $placed, true) || in_array($id, $allowed, true),
         )));

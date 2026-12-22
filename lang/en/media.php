@@ -1,8 +1,6 @@
 <?php
 
 return [
-    'label' => 'image',
-    'plural_label' => 'media',
     'plural_title' => 'Media library',
     'empty' => 'The library is empty. Drag the first file here.',
     'search' => 'Search by name or description',
@@ -35,7 +33,6 @@ return [
     ],
 
     'fields' => [
-        'image' => 'Image',
         'title' => 'Name',
         'alt' => 'Alt',
     ],
@@ -44,14 +41,9 @@ return [
     'standing' => '{0}stands nowhere|{1}stands in one record|[2,*]stands in :count records',
     'elsewhere' => '{1}and in one record more|[2,*]and in :count records more',
 
-    'hints' => [
-        'alt' => 'Read out by screen readers and shown when the image has not loaded.',
-    ],
-
     'actions' => [
         'image' => 'Image',
         'view' => 'Open',
-        'edit' => 'Rename',
         'save' => 'Save',
         'copy' => 'Copy the address',
         'download' => 'Download',
@@ -65,7 +57,6 @@ return [
         'delete' => 'Delete',
         'delete_selected' => 'Delete the selected',
         'upload' => 'Upload',
-        'upload_many' => 'Upload several',
     ],
 
     'field' => [
@@ -83,6 +74,5 @@ return [
         'description' => 'The file will be gone from the disk.',
         'in_use' => 'The file will be gone from the disk, and :count record will be left without an image.|The file will be gone from the disk, and :count records will be left without an image.',
         'description_many' => 'Files to be gone from the disk: :count.',
-        'in_use_many' => 'Files to be gone from the disk: :count, and :standing of them stands in records on the site.|Files to be gone from the disk: :count, and :standing of them stand in records on the site.',
     ],
 ];

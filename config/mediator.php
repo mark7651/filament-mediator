@@ -33,8 +33,6 @@ return [
 
     'wall' => 240,
 
-    'search' => 'like',
-
     'disk' => env('MEDIATOR_DISK', env('FILESYSTEM_DISK', 'public')),
 
     'directory' => 'media',

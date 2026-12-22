@@ -37,6 +37,10 @@ class Mediator
         app()->instance('mediator.filling', $filling);
     }
 
+    /**
+     * @param  array<string, mixed>  $said
+     * @return array<string, mixed>
+     */
     public static function fill(array $said, UploadedFile $file): array
     {
         $filling = app()->bound('mediator.filling') ? app('mediator.filling') : null;
@@ -44,6 +48,9 @@ class Mediator
         return $filling instanceof Closure ? [...$said, ...$filling($said, $file)] : $said;
     }
 
+    /**
+     * @return Builder<Media>
+     */
     public static function query(): Builder
     {
         $query = static::unscoped();
@@ -56,6 +63,9 @@ class Mediator
         return $query;
     }
 
+    /**
+     * @return Builder<Media>
+     */
     public static function unscoped(): Builder
     {
         return static::model()::query()
@@ -84,6 +94,9 @@ class Mediator
         return $said === null || (bool) $said;
     }
 
+    /**
+     * @param  Builder<Media>  $query
+     */
     public static function constrain(Builder $query): bool
     {
         $policy = Gate::getPolicyFor(static::model());
@@ -94,7 +107,7 @@ class Mediator
 
         $person = auth()->user();
 
-        if ($person === null || ! static::pairs($policy)) {
+        if ($person === null || ! self::pairs($policy)) {
             return false;
         }
 

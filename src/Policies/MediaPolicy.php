@@ -19,6 +19,9 @@ class MediaPolicy
         return $this->owns($file);
     }
 
+    /**
+     * @param  Builder<Media>  $query
+     */
     public function scopeView(Authenticatable $user, Builder $query): void {}
 
     public function create(Authenticatable $user): bool

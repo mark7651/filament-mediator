@@ -2,11 +2,11 @@
 
 namespace Mediator\Concerns;
 
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Mediator\Mediator;
 use Mediator\Models\Media;
 use Mediator\Models\Place;
+use Spatie\MediaLibrary\MediaCollections\Models\Collections\MediaCollection;
 
 trait HasMediatorFiles
 {
@@ -33,9 +33,9 @@ trait HasMediatorFiles
     }
 
     /**
-     * @return Collection<int, Media>
+     * @return MediaCollection<int, Media>
      */
-    public function files(string $field): Collection
+    public function files(string $field): MediaCollection
     {
         $places = $this->places()
             ->where('field', $field)

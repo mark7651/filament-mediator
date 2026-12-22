@@ -42,9 +42,15 @@ class MediaGrid extends Component
     #[Locked]
     public ?int $openId = null;
 
+    /**
+     * @var list<int>
+     */
     #[Locked]
     public array $chosen = [];
 
+    /**
+     * @var array<int, mixed>
+     */
     public array $files = [];
 
     public ?TemporaryUploadedFile $replacement = null;
@@ -58,6 +64,9 @@ class MediaGrid extends Component
     #[Locked]
     public bool $intoText = false;
 
+    /**
+     * @var list<string>
+     */
     #[Locked]
     public array $takes = [];
 
@@ -362,6 +371,7 @@ class MediaGrid extends Component
     }
 
     /**
+     * @param  Builder<Media>  $query
      * @return Collection<int, Media>
      */
     private function seen(Builder $query): Collection
@@ -433,6 +443,9 @@ class MediaGrid extends Component
         ]);
     }
 
+    /**
+     * @return Builder<Media>
+     */
     private function query(): Builder
     {
         return Mediator::query()
@@ -451,6 +464,10 @@ class MediaGrid extends Component
             ->orderByDesc('id');
     }
 
+    /**
+     * @param  Builder<Media>  $query
+     * @return Builder<Media>
+     */
     private function ofType(Builder $query): Builder
     {
         return match ($this->type) {
