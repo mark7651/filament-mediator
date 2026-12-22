@@ -4,7 +4,7 @@
 
 **Blocked by:** 02, 05, 06
 
-**Status:** done except merge, tag and Packagist check (wait for approval)
+**Status:** done
 
 - [ ] Config holds only keys that v1 reads
 - [ ] en and uk lang files cover every string; lang files and views are publishable
