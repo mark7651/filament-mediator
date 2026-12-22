@@ -37,12 +37,9 @@ trait HasMediatorFiles
      */
     public function files(string $field): MediaCollection
     {
-        $places = $this->places()
-            ->where('field', $field)
-            ->orderBy('position')
-            ->orderBy('id')
-            ->with('media')
-            ->get();
+        $places = $this->relationLoaded('places')
+            ? $this->places->where('field', $field)->sortBy([['position', 'asc'], ['id', 'asc']])->loadMissing('media')
+            : $this->places()->where('field', $field)->orderBy('position')->orderBy('id')->with('media')->get();
 
         return (new (Mediator::model()))->newCollection(
             $places->pluck('media')->filter()->values()->all(),

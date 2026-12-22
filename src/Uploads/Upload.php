@@ -91,25 +91,28 @@ class Upload
         $name = Str::uuid()->toString().'.'.$extension;
 
         try {
-            $disk->putFileAs($directory, new File($source), $name);
+            if ($disk->putFileAs($directory, new File($source), $name) === false) {
+                throw new RuntimeException('The disk '.$media->disk.' did not take the new file. The old one is kept.');
+            }
         } finally {
             self::cleanUp($source, $new);
         }
-
-        $disk->delete($gone);
-        $disk->deleteDirectory($directory.'/conversions');
 
         $properties = collect($media->custom_properties)->except(['width', 'height'])
             ->merge(array_filter(['width' => $width, 'height' => $height], fn (?int $side): bool => $side !== null))
             ->all();
 
+        $media->forceFill(['file_name' => $name])->saveQuietly();
+
         $media->forceFill([
-            'file_name' => $name,
             'mime_type' => $disk->mimeType($directory.'/'.$name),
             'size' => $disk->size($directory.'/'.$name),
             'custom_properties' => $properties,
             'generated_conversions' => [],
         ])->save();
+
+        $disk->delete($gone);
+        $disk->deleteDirectory($directory.'/conversions');
 
         app(FileManipulator::class)->createDerivedFiles($media);
 
@@ -166,7 +169,7 @@ class Upload
         $extension = self::types()[$type];
 
         if ($type === 'image/svg+xml') {
-            return [self::withoutScripts($path), $extension];
+            return [self::withoutScripts($path, $file->getClientOriginalName()), $extension];
         }
 
         if (in_array($type, self::redrawable(), strict: true)) {
@@ -200,6 +203,8 @@ class Upload
             && ! self::liesOnItsSide($path);
 
         if ($asItIs) {
+            Image::useImageDriver(config()->string('media-library.image_driver'))->loadFile($path);
+
             return [$path, $extension];
         }
 
@@ -227,7 +232,7 @@ class Upload
      */
     private static function withoutMetadata(string $original, string $type, string $extension, string $name): array
     {
-        $broken = fn (): ValidationException => ValidationException::withMessages(['file' => __('mediator::media.refused.broken', ['name' => $name])]);
+        $broken = fn (): ValidationException => self::broken($name);
 
         try {
             [$path, $extension] = self::redrawn($original, $type, $extension);
@@ -269,6 +274,11 @@ class Upload
         return [$cleaned, $extension];
     }
 
+    private static function broken(string $name): ValidationException
+    {
+        return ValidationException::withMessages(['file' => __('mediator::media.refused.broken', ['name' => $name])]);
+    }
+
     private static function mimeOf(string $extension): string
     {
         return (string) array_search($extension, self::types(), strict: true);
@@ -292,15 +302,20 @@ class Upload
         }
     }
 
-    private static function withoutScripts(string $path): string
+    private static function withoutScripts(string $path, string $name): string
     {
         $sanitizer = new Sanitizer;
         $sanitizer->removeRemoteReferences(true);
 
         $clean = $sanitizer->sanitize((string) file_get_contents($path));
+
+        if ($clean === false || $clean === '') {
+            throw self::broken($name);
+        }
+
         $cleaned = (string) tempnam(self::scratch(), 'mediator');
 
-        file_put_contents($cleaned, $clean === false ? '' : $clean);
+        file_put_contents($cleaned, $clean);
 
         return $cleaned;
     }

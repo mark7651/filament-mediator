@@ -453,9 +453,10 @@ class MediaGrid extends Component
                 $like = '%'.$this->search.'%';
 
                 $query->where(fn (Builder $query): Builder => $query
-                    ->where('name', 'like', $like)
-                    ->orWhere('file_name', 'like', $like)
-                    ->orWhere('custom_properties->alt', 'like', $like));
+                    ->whereLike('name', $like)
+                    ->orWhereLike('file_name', $like)
+                    ->orWhereLike('custom_properties->alt', $like)
+                    ->orWhereRaw('lower('.$query->getQuery()->getGrammar()->wrap('custom_properties->alt').') like ?', [mb_strtolower($like)]));
             })
             ->when($this->takes !== [], fn (Builder $query): Builder => $query->whereIn('mime_type', $this->takes))
             ->when(filled($this->type), fn (Builder $query): Builder => $this->ofType($query))

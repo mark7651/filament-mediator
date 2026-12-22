@@ -70,10 +70,11 @@ return [
     ],
 
     'delete' => [
-        'heading' => 'Delete the image?',
-        'heading_many' => 'Delete the selected images?',
+        'heading' => 'Delete the file?',
+        'heading_used' => 'The file is used',
+        'heading_many' => 'Delete the selected files?',
         'description' => 'The file will be gone from the disk.',
-        'in_use' => 'The file will be gone from the disk, and :count record will be left without an image.|The file will be gone from the disk, and :count records will be left without an image.',
-        'description_many' => 'Files to be gone from the disk: :count.',
+        'in_use' => 'It cannot be deleted while :count record holds it. Take it out of the record first.|It cannot be deleted while :count records hold it. Take it out of them first.',
+        'description_many' => 'Files selected: :count. Those that are used will stay, the rest will be gone from the disk.',
     ],
 ];

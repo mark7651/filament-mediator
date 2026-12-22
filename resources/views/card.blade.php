@@ -36,17 +36,19 @@
         @endif
     </div>
 
-    <label class="media-card__tick" wire:click.stop>
-        <input
-            type="checkbox"
-            class="media-card__box"
-            wire:click.stop="toggle({{ $file->id }})"
-            tabindex="{{ $loop->first ? 0 : -1 }}"
-            x-bind:tabindex="tabbable(@js($file->id))"
-            @checked($ticked)
-        >
-        @svg('heroicon-m-check', 'media-card__check')
-    </label>
+    @if (! $picking || $many)
+        <label class="media-card__tick" wire:click.stop>
+            <input
+                type="checkbox"
+                class="media-card__box"
+                wire:click.stop="toggle({{ $file->id }})"
+                tabindex="{{ $loop->first ? 0 : -1 }}"
+                x-bind:tabindex="tabbable(@js($file->id))"
+                @checked($ticked)
+            >
+            @svg('heroicon-m-check', 'media-card__check')
+        </label>
+    @endif
 
     <div class="media-card__text">
         <p class="media-card__title" title="{{ $file->prettyName }}">{{ $file->prettyName }}</p>

@@ -109,3 +109,27 @@ it('keeps the places of a soft deleted record until it is deleted for good', fun
 
     expect(Place::query()->count())->toBe(0);
 });
+
+it('asks nothing more of the database where the places were loaded before', function () {
+    [$a, $b] = [placedFile('a.pdf'), placedFile('b.pdf')];
+    Article::query()->create()->syncFiles('gallery', [$b->id, $a->id]);
+    Article::query()->create()->syncFiles('gallery', [$a->id]);
+
+    $articles = Article::query()->with('places.media')->get();
+    DB::enableQueryLog();
+
+    expect($articles->map(fn (Article $article): array => $article->files('gallery')->pluck('id')->all())->all())
+        ->toBe([[$b->id, $a->id], [$a->id]])
+        ->and(DB::getQueryLog())->toBe([]);
+});
+
+it('forgets the loaded places once the files are placed anew', function () {
+    [$a, $b] = [placedFile('a.pdf'), placedFile('b.pdf')];
+    $article = Article::query()->create();
+    $article->syncFiles('cover', [$a->id]);
+    $article->load('places');
+
+    $article->syncFiles('cover', [$b->id]);
+
+    expect($article->file('cover')->is($b))->toBeTrue();
+});

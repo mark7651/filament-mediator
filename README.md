@@ -39,6 +39,14 @@ Without this line an upload stops with an error that names the missing setting.
 
 Files go to the disk named in `mediator.disk`, which is `public` unless the `MEDIATOR_DISK` environment variable says otherwise. The `FILESYSTEM_DISK` of your app is not used, because a fresh Laravel app sets it to `local`, which the browser cannot reach. Make sure `APP_URL` matches the address you open the panel on, and run `php artisan storage:link` once when the disk is `public`.
 
+Livewire refuses any upload above 12 MB before the library sees it. To let files up to the limits in `mediator.ceilings` through, raise its rule in `config/livewire.php` (publish it with `php artisan livewire:config`), and keep `upload_max_filesize` and `post_max_size` in `php.ini` above it:
+
+```php
+'temporary_file_upload' => [
+    'rules' => ['required', 'file', 'max:102400'],
+],
+```
+
 Register the plugin on the panel that gets the library:
 
 ```php
@@ -97,6 +105,7 @@ MediaField::make('gallery')->multiple(),
 - The field name is a label for the use, not a column. Nothing is written to the model's own table.
 - `takes()` limits the field to a list of mime types. With no list the field takes every type the library takes. The picker modal shows only files of those types, and a file of another type is refused when the form is saved.
 - `multiple()` allows several files and keeps their order.
+- Inside a `Repeater` the field needs `->relationship()`, so that every item is a record of its own. Items kept as JSON share one record and one field name, and the last one would win.
 - A file uploaded inside the picker is chosen right away.
 - Chosen files are saved as place rows when the record is saved.
 
@@ -108,6 +117,12 @@ $post->files('gallery');
 ```
 
 `file()` returns one media or `null`. `files()` returns the media in the saved order. Each media has `url`, `thumbnail_url`, `large_url`, `width`, `height`, `alt` and `pretty_name`.
+
+For a list of records, load the places with them, so that no query runs per record:
+
+```php
+$posts = Post::query()->with('places.media')->get();
+```
 
 Place rows are removed when the record is deleted. A soft-deleted record keeps them, so restoring it brings its files back. They are removed when the record is force-deleted.
 
@@ -145,7 +160,7 @@ The model must use the trait so the places can be saved.
 
 ## Places and delete protection
 
-The table `mediator_places` holds one row for every use of a file: the file, the record that holds it, the field name and the position. It is the only table of the package. Usage counts, the "unused" filter and the delete refusal all read it. Deleting a file at the database level removes its rows.
+The table `mediator_places` holds one row for every use of a file: the file, the record that holds it, the field name and the position. The other table of the package, `mediator_libraries`, holds the single row the files belong to. Usage counts, the "unused" filter and the delete refusal all read it. Deleting a file at the database level removes its rows.
 
 A used file cannot be deleted from the library. The refusal names the records, and a record the current user may open links to its edit page. A bulk delete deletes the unused files and names the used ones that were left.
 

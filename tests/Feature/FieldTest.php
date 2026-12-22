@@ -10,6 +10,7 @@ use Mediator\Models\Media;
 use Mediator\Models\Place;
 use Mediator\Tests\Fixtures\Article;
 use Mediator\Tests\Fixtures\ArticleForm;
+use Mediator\Tests\Fixtures\NewArticleForm;
 use Mediator\Tests\Fixtures\Person;
 use Mediator\Tests\Fixtures\SelectivePolicy;
 use Mediator\Tests\Fixtures\ShutPolicy;
@@ -193,4 +194,24 @@ it('chooses the file uploaded inside the picker of a field and hands it to the f
 
     expect(Media::query()->where('name', 'foto')->exists())->toBeFalse()
         ->and($article->refresh()->file('icon')->is($icon))->toBeTrue();
+});
+
+it('creates no record when a new form holds a file it may not take', function () {
+    $photo = Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200));
+
+    livewire(NewArticleForm::class)->set('data.icon', $photo->id)->call('save')->assertHasFormErrors(['icon']);
+
+    expect(Article::query()->count())->toBe(0);
+});
+
+it('saves the rest when a chosen file was deleted meanwhile', function () {
+    $article = Article::query()->create();
+    [$gone, $stays] = [Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200)), Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200))];
+    $article->syncFiles('gallery', [$gone->id, $stays->id]);
+    $form = livewire(ArticleForm::class, ['article' => $article]);
+    $gone->delete();
+
+    $form->call('save')->assertHasNoFormErrors();
+
+    expect($article->files('gallery')->pluck('id')->all())->toBe([$stays->id]);
 });

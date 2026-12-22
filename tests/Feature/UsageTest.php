@@ -192,3 +192,29 @@ it('keeps the visibility rule on the unused filter', function () {
         ->assertSee('plain')
         ->assertDontSee('secret');
 });
+
+it('offers the delete button only for a file nothing points at', function () {
+    $file = usageFile('kept');
+    $article = Article::query()->create(['title' => 'Pro nas']);
+    $article->syncFiles('cover', [$file->id]);
+
+    livewire(MediaGrid::class)
+        ->call('open', $file->id)
+        ->assertSee(__('mediator::media.delete.heading_used'))
+        ->assertDontSeeHtml('wire:click="delete('.$file->id.')"');
+
+    $article->syncFiles('cover', []);
+
+    livewire(MediaGrid::class)
+        ->call('open', $file->id)
+        ->assertSee(__('mediator::media.delete.heading'))
+        ->assertSeeHtml('wire:click="delete('.$file->id.')"');
+});
+
+it('shows the tick only where several files may be taken', function () {
+    usageFile('kept');
+
+    livewire(MediaGrid::class, ['picking' => true])->assertDontSeeHtml('media-card__box"');
+    livewire(MediaGrid::class, ['picking' => true, 'many' => true])->assertSeeHtml('media-card__box"');
+    livewire(MediaGrid::class)->assertSeeHtml('media-card__box"');
+});

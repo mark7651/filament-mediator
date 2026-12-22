@@ -11,7 +11,6 @@ use Filament\Support\Icons\Heroicon;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
 use Mediator\Concerns\HasMediatorFiles;
 use Mediator\Mediator;
 use Mediator\Models\Media;
@@ -54,19 +53,26 @@ class MediaField extends Field
             $field->state($field->isMultiple() ? $field->standing($state) : (blank($state) || is_array($state) ? null : $state));
         });
 
+        $this->rule(static fn (MediaField $field): Closure => function (string $attribute, mixed $value, Closure $fail) use ($field): void {
+            if (! $field->mayLook()) {
+                return;
+            }
+
+            $ids = array_map('intval', $field->standing($value));
+            $standing = Mediator::model()::query()->whereKey($ids)->pluck('id')->all();
+
+            if (array_diff($standing, $field->placed($field->getRecord()), $field->allowedIds($ids)) !== []) {
+                $fail(__('mediator::media.field.refused'));
+            }
+        });
+
         $this->saveRelationshipsUsing(static function (MediaField $field, Model $record): void {
             if (! $field->mayLook()) {
                 return;
             }
 
-            $placed = Place::query()->whereMorphedTo('holder', $record)->where('field', $field->getName())->pluck('media_id')->map(fn (mixed $id): int => (int) $id)->all();
-            $allowed = array_map(fn (Media $file): int => (int) $file->getKey(), $field->allowed($field->standing($field->getState())));
-
             $ids = array_map('intval', $field->standing($field->getState()));
-
-            if (array_filter($ids, fn (int $id): bool => ! in_array($id, $placed, true) && ! in_array($id, $allowed, true)) !== []) {
-                throw ValidationException::withMessages([$field->getStatePath() => __('mediator::media.field.refused')]);
-            }
+            $ids = array_values(array_intersect($ids, [...$field->placed($record), ...$field->allowedIds($ids)]));
 
             Place::sync($record, $field->getName(), $field->isMultiple() ? $ids : array_slice($ids, 0, 1));
         });
@@ -211,6 +217,33 @@ class MediaField extends Field
             fn (int|string $id): ?Media => $files->get((string) $id),
             $ids,
         )));
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     * @return list<int>
+     */
+    private function allowedIds(array $ids): array
+    {
+        return array_map(fn (Media $file): int => (int) $file->getKey(), $this->allowed($ids));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function placed(mixed $record): array
+    {
+        if (! $record instanceof Model || ! $record->exists) {
+            return [];
+        }
+
+        return Place::query()
+            ->whereMorphedTo('holder', $record)
+            ->where('field', $this->getName())
+            ->pluck('media_id')
+            ->map(fn (mixed $id): int => (int) $id)
+            ->values()
+            ->all();
     }
 
     public function getChooseAction(): Action

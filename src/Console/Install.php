@@ -4,6 +4,8 @@ namespace Mediator\Console;
 
 use Illuminate\Console\Command;
 use Illuminate\Filesystem\Filesystem;
+use Illuminate\Support\ServiceProvider;
+use Mediator\MediatorServiceProvider;
 
 class Install extends Command
 {
@@ -19,8 +21,11 @@ class Install extends Command
             $this->callSilently('vendor:publish', ['--tag' => 'medialibrary-migrations']);
         }
 
-        if (! $this->published($files, 'create_mediator_libraries_table') || ! $this->published($files, 'create_mediator_places_table')) {
-            $this->callSilently('vendor:publish', ['--tag' => 'mediator-migrations']);
+        foreach (ServiceProvider::pathsToPublish(MediatorServiceProvider::class, 'mediator-migrations') as $from => $to) {
+            if (! $this->published($files, basename($from, '.php'))) {
+                $files->ensureDirectoryExists(dirname($to));
+                $files->copy($from, $to);
+            }
         }
 
         $this->components->info('Published. Run php artisan migrate when you are ready.');

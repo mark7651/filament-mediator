@@ -162,7 +162,7 @@ it('shows a project only the files of the library, narrowed as it says', functio
     Upload::store(photograph(name: 'persha.jpg'));
     Upload::store(photograph(name: 'druha.jpg'));
 
-    $other = MediaLibrary::query()->create();
+    $other = MediaLibrary::query()->create(['id' => 2]);
     $other->addMedia(photograph()->getRealPath())->preservingOriginal()->toMediaCollection('elsewhere', 'public');
 
     expect(Mediator::query()->count())->toBe(2);
@@ -171,4 +171,62 @@ it('shows a project only the files of the library, narrowed as it says', functio
 
     expect(Mediator::query()->pluck('name')->all())->toBe(['persha'])
         ->and(Mediator::unscoped()->count())->toBe(2);
+});
+
+function undrawable(): UploadedFile
+{
+    $canvas = imagecreatetruecolor(60, 60);
+    ob_start();
+    imagepng($canvas);
+    $bytes = (string) ob_get_clean();
+    $at = strpos($bytes, 'IDAT') + 4;
+    $path = tempnam(sys_get_temp_dir(), 'mediator').'.png';
+    file_put_contents($path, substr_replace($bytes, str_repeat("\x00", 10), $at, 10));
+
+    return new UploadedFile($path, 'bita.png', 'image/png', null, true);
+}
+
+it('leaves no row behind for a picture that cannot be drawn', function () {
+    expect(fn () => Upload::store(undrawable()))->toThrow(ValidationException::class)
+        ->and(Media::query()->count())->toBe(0);
+});
+
+it('keeps the old file when the new picture cannot be drawn', function () {
+    $file = Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200));
+    $was = $file->getPathRelativeToRoot();
+
+    expect(fn () => Upload::replace($file, undrawable()))->toThrow(ValidationException::class);
+
+    expect(Storage::disk('public')->exists($was))->toBeTrue()
+        ->and($file->fresh()->getPathRelativeToRoot())->toBe($was);
+});
+
+it('keeps the old file when the disk does not take the new one', function () {
+    $file = Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200));
+    $was = $file->getPathRelativeToRoot();
+    $disk = Storage::disk('public');
+    Storage::set('public', Mockery::mock($disk)->shouldReceive('putFileAs')->andReturn(false)->getMock());
+
+    try {
+        Upload::replace($file->fresh(), UploadedFile::fake()->image('dobra.jpg', 300, 200));
+    } catch (Throwable) {
+    }
+
+    expect($disk->exists($was))->toBeTrue()->and($file->fresh()->getPathRelativeToRoot())->toBe($was);
+});
+
+it('replaces on a disk that throws', function () {
+    Storage::fake('public', ['throw' => true]);
+    $file = Upload::store(UploadedFile::fake()->image('dobra.jpg', 300, 200));
+    $again = Upload::replace($file->fresh(), UploadedFile::fake()->image('nova.jpg', 90, 90));
+
+    expect(Storage::disk('public')->exists($again->getPathRelativeToRoot()))->toBeTrue()->and($again->width)->toBe(90);
+});
+
+it('refuses a drawing that cannot be read', function () {
+    $path = tempnam(sys_get_temp_dir(), 'mediator').'.svg';
+    file_put_contents($path, '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg"><g><circle></svg>');
+
+    expect(fn () => Upload::store(new UploadedFile($path, 'z.svg', 'image/svg+xml', null, true)))->toThrow(ValidationException::class)
+        ->and(Media::query()->count())->toBe(0);
 });

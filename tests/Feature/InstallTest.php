@@ -68,3 +68,16 @@ it('does not publish the media table of spatie where the project has one', funct
 
     expect(publishedMigrations('create_media_table'))->toBe([$own]);
 });
+
+it('publishes only the migration that is missing', function () {
+    $this->artisan('mediator:install')->assertSuccessful();
+    $kept = publishedMigrations('create_mediator_libraries_table')[0];
+    $old = database_path('migrations/2020_01_01_000000_create_mediator_libraries_table.php');
+    rename($kept, $old);
+    File::delete(publishedMigrations('create_mediator_places_table'));
+
+    $this->artisan('mediator:install')->assertSuccessful();
+
+    expect(publishedMigrations('create_mediator_libraries_table'))->toBe([$old])
+        ->and(publishedMigrations('create_mediator_places_table'))->toHaveCount(1);
+});

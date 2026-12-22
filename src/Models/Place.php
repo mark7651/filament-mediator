@@ -46,6 +46,8 @@ class Place extends Model
                 );
             }
         });
+
+        $holder->unsetRelation('places');
     }
 
     /**

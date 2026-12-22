@@ -106,6 +106,16 @@ it('finds a file by its name and by its alt text', function () {
         ->assertSee(__('mediator::media.nothing'));
 });
 
+it('finds a file whatever the case of the letters', function () {
+    libraryFile('Obkladynka', 'Zahid Sontsia');
+
+    livewire(MediaGrid::class)
+        ->set('search', 'oBKLAD')
+        ->assertSee('Obkladynka')
+        ->set('search', 'zAHID')
+        ->assertSee('Obkladynka');
+});
+
 it('leaves in the wall only the files of the type it was asked for', function () {
     libraryFile('kartynka');
     libraryDocument('dohovir');

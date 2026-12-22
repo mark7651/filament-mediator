@@ -436,28 +436,32 @@
     </div>
 
     @if ($canDelete && $open)
+        @php($used = $places->count() + $hidden)
+
         <x-filament::modal id="media-delete" icon="heroicon-o-trash" icon-color="danger" alignment="center" width="lg">
-            <x-slot name="heading">{{ __('mediator::media.delete.heading') }}</x-slot>
+            <x-slot name="heading">{{ __($used > 0 ? 'mediator::media.delete.heading_used' : 'mediator::media.delete.heading') }}</x-slot>
 
             <x-slot name="description">
-                {{ $places->isNotEmpty() || $hidden > 0
-                    ? trans_choice('mediator::media.delete.in_use', $places->count() + $hidden, ['count' => $places->count() + $hidden])
+                {{ $used > 0
+                    ? trans_choice('mediator::media.delete.in_use', $used, ['count' => $used])
                     : __('mediator::media.delete.description') }}
             </x-slot>
 
             @include('mediator::places', ['places' => $places, 'hidden' => $hidden])
 
             <x-slot name="footerActions">
-                <x-filament::button
-                    color="danger"
-                    wire:click="delete({{ $open->id }})"
-                    x-on:click="$dispatch('close-modal', { id: 'media-delete' })"
-                >
-                    {{ __('mediator::media.actions.delete') }}
-                </x-filament::button>
+                @if ($used === 0)
+                    <x-filament::button
+                        color="danger"
+                        wire:click="delete({{ $open->id }})"
+                        x-on:click="$dispatch('close-modal', { id: 'media-delete' })"
+                    >
+                        {{ __('mediator::media.actions.delete') }}
+                    </x-filament::button>
+                @endif
 
                 <x-filament::button color="gray" x-on:click="$dispatch('close-modal', { id: 'media-delete' })">
-                    {{ __('mediator::media.actions.cancel') }}
+                    {{ __($used > 0 ? 'mediator::media.actions.close' : 'mediator::media.actions.cancel') }}
                 </x-filament::button>
             </x-slot>
         </x-filament::modal>
