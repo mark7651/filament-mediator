@@ -5,6 +5,7 @@ use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
 use Mediator\Filament\Forms\MediaField;
+use Mediator\Livewire\MediaGrid;
 use Mediator\Models\Media;
 use Mediator\Models\Place;
 use Mediator\Tests\Fixtures\Article;
@@ -142,4 +143,29 @@ it('gives nothing to a person the policy keeps out of the library', function () 
 
     expect($article->file('cover')->is($cover))->toBeTrue()
         ->and($article->files('gallery'))->toHaveCount(0);
+});
+
+it('chooses the file uploaded inside the picker of a field and hands it to the field', function () {
+    $article = Article::query()->create();
+    $takes = [];
+
+    $form = livewire(ArticleForm::class, ['article' => $article])
+        ->assertFormFieldExists('icon', function (MediaField $field) use (&$takes): bool {
+            $takes = $field->getTakes();
+
+            return true;
+        });
+
+    $picker = livewire(MediaGrid::class, ['picking' => true, 'takes' => $takes])
+        ->set('files', [UploadedFile::fake()->image('znachok.png', 64, 64), UploadedFile::fake()->image('foto.jpg', 64, 64)])
+        ->assertNotified(__('mediator::media.refused.type'));
+
+    $icon = Media::query()->where('name', 'znachok')->firstOrFail();
+
+    $picker->assertDispatched('media-chosen', id: $icon->id);
+
+    $form->call('callSchemaComponentMethod', 'form.icon', 'chosen', ['id' => $icon->id])->call('save');
+
+    expect(Media::query()->where('name', 'foto')->exists())->toBeFalse()
+        ->and($article->refresh()->file('icon')->is($icon))->toBeTrue();
 });
