@@ -24,7 +24,7 @@
 
                                 <p class="media-field__facts">
                                     @if ($file->width && $file->height)
-                                        {{ $file->width }}×{{ $file->height }},&nbsp;
+                                        {{ $file->width }}×{{ $file->height }},
                                     @endif
 
                                     {{ \Illuminate\Support\Number::fileSize((int) $file->size, precision: 1) }}
@@ -69,7 +69,7 @@
 
                     <p class="media-field__facts">
                         @if ($chosen->width && $chosen->height)
-                            {{ $chosen->width }}×{{ $chosen->height }},&nbsp;
+                            {{ $chosen->width }}×{{ $chosen->height }},
                         @endif
 
                         {{ \Illuminate\Support\Number::fileSize((int) $chosen->size, precision: 1) }}

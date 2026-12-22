@@ -729,4 +729,9 @@
             opacity: 1;
         }
     }
+
+    .fi-fo-rich-editor-content img[data-media-id] {
+        height: auto !important;
+        max-width: 100%;
+    }
 </style>

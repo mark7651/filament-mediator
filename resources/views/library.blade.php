@@ -366,11 +366,11 @@
                         <p class="media-details__file">{{ $open->mime_type }}</p>
 
                         <p class="media-details__note">
-                            {{ mb_strtoupper((string) $open->extension) }}
-                            @if ($open->width && $open->height)
-                                <span aria-hidden="true">, </span>{{ $open->width }}×{{ $open->height }}
-                            @endif
-                            <span aria-hidden="true">, </span>{{ \Illuminate\Support\Number::fileSize((int) $open->size, precision: 1) }}
+                            {{ implode(', ', array_filter([
+                                mb_strtoupper((string) $open->extension),
+                                $open->width && $open->height ? $open->width.'×'.$open->height : null,
+                                \Illuminate\Support\Number::fileSize((int) $open->size, precision: 1),
+                            ])) }}
                         </p>
 
                         <p class="media-details__note">
@@ -400,7 +400,7 @@
                                 :label="__('mediator::media.actions.copy')"
                                 color="gray"
                                 x-show="! copied"
-                                x-on:click="navigator.clipboard.writeText(@js($open->url)); copied = true; setTimeout(() => copied = false, 1500)"
+                                x-on:click="navigator.clipboard.writeText({{ \Illuminate\Support\Js::from($open->url) }}); copied = true; setTimeout(() => copied = false, 1500)"
                             />
                             <x-filament::icon-button
                                 icon="heroicon-m-check"

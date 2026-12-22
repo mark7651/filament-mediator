@@ -1,49 +1,43 @@
 # Filament Mediator
 
-A media library for Filament panels. One plugin registration brings three things:
+A media library for Filament 5 panels, built on [spatie/laravel-medialibrary](https://github.com/spatie/laravel-medialibrary). One plugin registration brings:
 
-- a section of the panel where files are dropped, searched, described and deleted,
-- a form field that lets a record hold one file,
-- a button in the rich editor that puts pictures into a text.
+- a library page where files are uploaded, searched, described, replaced and deleted,
+- a picker field that lets a record hold one or several library files,
+- a picture button for the rich editor that inserts a library file into a text,
+- a record of every place a file is used, so a used file cannot be deleted by accident.
 
-Files are kept in a table of their own and served straight off their disk. Pictures are redrawn on
-the way in (turned upright, brought down to a sane size, written as webp) unless the project asks for
-them to be kept as they arrived, and drawn again to the size they are looked at by Glide, behind
-signed addresses.
-
-The package ships Ukrainian and English.
+English and Ukrainian are included.
 
 ## Requirements
 
-PHP 8.3, Laravel 13, Filament 5.7, Livewire 4.4. Thumbnails need one of the image drivers of
-Intervention (GD or Imagick).
+- PHP 8.3 or newer
+- Laravel 13
+- Filament 5.7 or newer
+- Livewire 4.4 or newer
+- spatie/laravel-medialibrary 11
+- the GD or Imagick PHP extension, which spatie/image uses to draw pictures
 
 ## Installation
 
 ```bash
 composer require mark7651/filament-mediator
-php artisan vendor:publish --tag=mediator-migrations
+php artisan mediator:install
 php artisan migrate
+php artisan filament:assets
 ```
 
-Two tables are raised: the one named in `mediator.table`, `media` by default, which holds the files,
-and the one named in `mediator.texts_table`, which holds the files standing inside texts and stays
-empty until a project says which of its texts can hold them. A table that is already there is left
-as it is, so a project carrying files over from another library keeps its own.
+`mediator:install` publishes the config file (`config/mediator.php`), the two migrations of the package and, when you do not have it yet, the migration of spatie's `media` table. It does not run anything: you decide when the tables are created. Running it again publishes nothing twice.
 
-The third migration indexes what the library is looked through by: the kind of a file, which the wall
-is narrowed by, and, on MySQL and MariaDB, the three columns a file is looked for in gathered into
-one full-text index. It runs over the table whether the package raised it or a project brought it,
-and an index already standing is left where it is.
+The package ships its own media model, which extends spatie's. Tell spatie to use it in `config/media-library.php`. Publish that file first with `php artisan vendor:publish --tag=medialibrary-config` if you do not have it:
 
-The migrations are published rather than run out of the package, because the table of the library is
-the project's own: a project that wants a column, an index or a key of its own in it edits the file
-it was given instead of altering what it has just raised.
+```php
+'media_model' => Mediator\Models\Media::class,
+```
 
-They are handed over under the names the package holds them by, `0001_01_01_000000` to
-`0001_01_01_000002`, and not under the hour of the publishing. The records of a project point at the
-table of the library with keys of their own, so it has to stand before them; a project that wants it
-raised later renames the file it was given.
+Without this line an upload stops with an error that names the missing setting.
+
+Files go to the disk named in `mediator.disk`, which is `public` unless the `MEDIATOR_DISK` environment variable says otherwise. The `FILESYSTEM_DISK` of your app is not used, because a fresh Laravel app sets it to `local`, which the browser cannot reach. Make sure `APP_URL` matches the address you open the panel on, and run `php artisan storage:link` once when the disk is `public`.
 
 Register the plugin on the panel that gets the library:
 
@@ -52,74 +46,76 @@ use Mediator\Filament\MediatorPlugin;
 
 $panel->plugin(
     MediatorPlugin::make()
-        ->navigationGroup(fn (): string => __('navigation.settings'))
+        ->navigationGroup('Content')
+        ->navigationIcon('heroicon-o-photo')
         ->navigationSort(3),
 );
 ```
 
-The group is taken as a closure as well, because a group named in the language of the panel cannot be
-read while the panel is still being built. The icon is `heroicon-o-photo` unless
-`navigationIcon()` says otherwise.
+All three navigation options are optional. The group may also be a closure, which is useful when the name is translated. The default icon is `heroicon-o-photo`.
 
-That registration also hangs the styles of the library on the panel, so a project has nothing to add
-to its own build.
+The plugin adds the library page (at `/media` inside the panel) and the styles it needs. Nothing has to be added to your own theme build.
 
-## The wall
+## The library page
 
-Files stand on a wall of cards that grows as it is scrolled, is searched by the name a file was given
-and by what it says for those who cannot see it, and is narrowed by the kind of file and by whether
-anything stands on it. A card opens a panel of details beside the wall: the picture itself, the two
-words a person may write about it, everything the library knows of the file, and where it stands.
+Files are shown as a grid of thumbnails that loads more as you scroll. You can:
 
-The wall grows by `step` cards at a time up to `wall` cards, and moves along the library from there
-on instead of growing further: at the ceiling the foot of the wall offers the older files a
-windowful at a time, and the way back to the newer ones stands beside it. Everything on the wall is
-drawn anew and sent anew on every deed of the library, so the ceiling is what keeps a click on a
-library of fifty thousand files as cheap as a click on a library of fifty. Nothing reaches for the
-next windowful of its own accord: a wall that replaced itself under the eye reading it would lose
-the reader's place.
+- drop several files on the page, or use the upload button,
+- search by name and alt text,
+- filter by type (images, video, audio, documents) and by files that are used nowhere,
+- open a file to see its preview, size, sides, type, date and the places it is used,
+- change the name and the alt text, replace the file with a new upload (the id, and so every place it is used, stays valid), copy its address, download it,
+- go to the next or previous file with the buttons or the arrow keys,
+- delete one file or several. Used files are refused and named.
 
-### Searching a big library
+A file over the size limit, or of a type the library does not take, is refused with a message that names it. The good files of the same drop are still stored.
 
-`search` says how the wall is searched. Where it says `like`, which is what a library gets until it
-is told otherwise, the letters typed are looked for anywhere inside the name of a file, the name it
-was given and its alt, and that is a reading of the whole table.
+## The picker field
 
-Where it says `words`, the same three columns are asked of the full-text index the third migration
-raises. The two answer differently, which is why it is the project that chooses: `dogovir 2024`
-finds a file named `2024-dogovir-final` by the index and not by the reading, and `ovir` finds it by
-the reading and not by the index. Set it only on MySQL or MariaDB and only once that migration has
-run; anywhere else the library reads as it always did, and so it does for a search whose words are
-shorter than the three letters such an index holds.
+Add the trait to every model that holds files. The host table needs no new columns.
 
-The wall answers the keyboard as a wall and not as a list of seventy stops. One tab reaches it and
-the next leaves it; inside, the arrows walk from card to card, left and right to the neighbour, up
-and down by a row. Enter and the space bar open the card under the focus, and while the panel of
-details is open it follows the focus from card to card. Escape closes it and puts the focus back on
-the card it was opened from. The tick of a card is reachable by tab from the card itself and stays
-out of the way of every other card.
+```php
+use Illuminate\Database\Eloquent\Model;
+use Mediator\Concerns\HasMediatorFiles;
 
-## A file in a record
+class Post extends Model
+{
+    use HasMediatorFiles;
+}
+```
+
+Use the field in a form:
 
 ```php
 use Mediator\Filament\Forms\MediaField;
 
-MediaField::make('cover_id'),
-MediaField::make('icon_id')->takes(['image/svg+xml', 'image/png']),
+MediaField::make('cover'),
+MediaField::make('icon')->takes(['image/svg+xml', 'image/png']),
 MediaField::make('gallery')->multiple(),
 ```
 
-The field keeps the number of the file in the column it is named after. Without `takes()` it opens
-the whole library; with it, the wall shows those kinds alone and refuses anything else handed to it,
-including a file dropped straight onto the open library.
+- The field name is a label for the use, not a column. Nothing is written to the model's own table.
+- `takes()` limits the field to a list of mime types. With no list the field takes every type the library takes. The picker modal shows only files of those types, and a file of another type is refused when the form is saved.
+- `multiple()` allows several files and keeps their order.
+- A file uploaded inside the picker is chosen right away.
+- Chosen files are saved as place rows when the record is saved.
 
-`multiple()` makes it a run of files instead of one: the state of the field is a list of numbers in
-the order they were chosen, the library opens to gather rather than to hand over the first card that
-is clicked, and every file standing in the field carries a button that takes that one back out. What
-the column behind it is made of is the project's business, an array cast or anything else that takes
-a list of numbers. A file ticked twice is written down once.
+Read the files in your code or API:
 
-## A picture in a text
+```php
+$post->file('cover');
+$post->files('gallery');
+```
+
+`file()` returns one media or `null`. `files()` returns the media in the saved order. Each media has `url`, `thumbnail_url`, `large_url`, `width`, `height`, `alt` and `pretty_name`.
+
+Place rows are removed when the record is deleted. A soft-deleted record keeps them, so restoring it brings its files back. They are removed when the record is force-deleted.
+
+Form filling: the field loads its chosen files from the record when the form is filled with the record's attributes. On a Filament `EditRecord` page this already happens. In your own Livewire form, fill it with `$this->form->fill($record->attributesToArray())`. A bare `$this->form->fill()` shows the field empty.
+
+## The rich editor
+
+Add the plugin to a `RichEditor`:
 
 ```php
 use Filament\Forms\Components\RichEditor;
@@ -127,288 +123,122 @@ use Mediator\Filament\Forms\MediaImagePlugin;
 
 RichEditor::make('body')
     ->plugins([MediaImagePlugin::make()])
-    ->toolbarButtons([['bold', 'italic'], ['image']]),
+    ->toolbarButtons([['bold', 'italic', 'link'], ['image']]),
 ```
 
-The plugin supplies the tool, the form decides whether it stands in the toolbar, so `image` has to be
-named in `toolbarButtons()`. Several pictures can be chosen at once and go into the text in the order
-they were picked.
+The `image` button opens the library. The picture is inserted with its address, size, alt text and a `data-media-id` attribute. On save, the pictures found in the text are saved as place rows under the field name of the editor, so a picture in a text counts as a use and protects the file from deletion.
 
-A picture is written as `<img src alt width height>` and never with a `style`, because the size a
-picture is drawn at belongs to the site the text is shown on. Filament writes that style itself, so
-the package binds `Filament\Forms\Components\RichEditor\TipTapExtensions\ImageExtension` to an
-extension of its own that takes it back out and moves the size into the attributes. A project that
-wants the style back binds that name to the extension of Filament in a provider of its own.
+Both content formats work: the default HTML string and `->json()`. Content is parsed on save and written again from what was parsed, and it is checked against the library, so a hand-made `data-media-id` or a picture the user may not see is not kept. The cleaning is added to every `RichEditor` of the app and a `mutateDehydratedStateUsing` of your own does not replace it. The place sync uses `saveRelationshipsBeforeChildrenUsing`: if you set your own on an editor with this plugin, call `Mediator\Filament\Forms\MediaImagePlugin::sync($component, $record)` in it.
 
-## Counting where a file stands
-
-The library is opened to tidy up, and tidying up is deleting. A picture is chosen from inside the
-record that needs it, so nothing in the panel says where a file has ended up. The register is the
-answer: a project writes down the places it puts files in, and the library counts them before it
-warns. A project that writes nothing down is a project where nothing is counted; the library still
-deletes, the warning simply has less to say.
+Render the text on the front end with Filament's renderer, with the plugin, so the picture addresses stay current:
 
 ```php
-use Mediator\Models\Media;
-use Mediator\Uses\Places;
+use Filament\Forms\Components\RichEditor\RichContentRenderer;
+use Mediator\Filament\Forms\MediaImagePlugin;
 
-app(Places::class)
-    ->standsIn(Article::class, 'cover_id', withTrashed: true)
-    ->standsIn(Practice::class, 'icon_id')
-    ->counted(fn (Media $file): int => Page::standingInBlocks((int) $file->getKey()));
+RichContentRenderer::make($post->body)
+    ->plugins([MediaImagePlugin::make()])
+    ->toHtml();
 ```
 
-A record with two columns for files is registered twice, once per column. `counted()` is for a place
-no column leads to: a file standing inside the json of a page is found by reading the pages, not by
-following a relation.
+The model must use the trait so the places can be saved.
 
-The panel of an open file says where it stands, not only how many places that is, and so does the
-warning that stands between the file and the disk: an editor about to delete a picture reads the kind
-and the name of every record that will lose it, each of them a way to the record itself. A record found
-through `standsIn()` is named by its `title`, its `name` or, carrying neither, by its number, and it
-is linked to its page in the panel wherever the project has a resource for that model. A place
-written down with `counted()` is a number and nothing more, unless the project hands over the
-records as well:
+## Places and delete protection
+
+The table `mediator_places` holds one row for every use of a file: the file, the record that holds it, the field name and the position. It is the only table of the package. Usage counts, the "unused" filter and the delete refusal all read it. Deleting a file at the database level removes its rows.
+
+A used file cannot be deleted from the library. The refusal names the records, and a record the current user may open links to its edit page. A bulk delete deletes the unused files and names the used ones that were left.
+
+## Prepared images
+
+Every JPEG, PNG and WebP upload is checked and prepared:
+
+- the picture is turned upright by its EXIF orientation,
+- a picture longer than `pictures.longest_side` is scaled down,
+- a picture that is already upright, small enough and of the target type is stored byte for byte, with no re-encoding,
+- EXIF, XMP, IPTC and comment metadata is stripped losslessly from every stored raster picture (the ICC profile is kept),
+- SVG files are sanitised, so scripts are removed,
+- a picture above `pictures.max_pixels` or one that cannot be read is refused.
+
+Three conversions are made for pictures, `thumbnail`, `large` and `webp`, from `mediator.conversions`.
+
+## Config
+
+Publish it with `php artisan mediator:install`. The keys:
+
+| Key | Meaning |
+| --- | --- |
+| `model` | The media model. Must be `Mediator\Models\Media` or a class that extends it. |
+| `policy` | The policy class used for the media model. |
+| `types` | Allowed mime types and the extension each is stored with. |
+| `step` | How many files the grid loads at a time. |
+| `wall` | How many files the grid keeps on screen before it pages. |
+| `disk` | The disk files are stored on. |
+| `directory` | The directory on the disk. Files go to `directory/Y/m/{id}/`. |
+| `temporary_directory` | Where upload scratch files go. `null` is the system temp directory. |
+| `ceilings` | Size limits in bytes, `image` and `default`. |
+| `pictures.longest_side` | Longest side in pixels after preparation. |
+| `pictures.quality` | Quality of drawn pictures and conversions. |
+| `pictures.redraw` | `null` keeps the type. `jpg`, `png` or `webp` redraws every picture to that type. |
+| `pictures.max_pixels` | Refuse a picture with more pixels than this. |
+| `conversions` | The width, height and fit of each conversion. |
+
+## Policy
+
+The library uses a policy with `viewAny`, `view`, `create`, `update`, `delete` and `deleteAny`. The default is `Mediator\Policies\MediaPolicy`, which allows everything for files that belong to the library and denies any media row it does not own. Swap it in the config:
 
 ```php
-app(Places::class)->counted(
-    fn (Media $file): int => Page::standingIn($file)->count(),
-    fn (Media $file): Collection => Page::standingIn($file)->get(),
-);
+'policy' => App\Policies\LibraryPolicy::class,
 ```
 
-The library is tidied by deleting, and deleting is safe only where nothing stands on the file, so the
-wall has a button that leaves in it the files no record stands on. That question is put about the
-whole library at once and is answered by the places rather than by the files: a place with a column
-of its own answers it by itself, and a place written down with `counted()` answers it where the
-project hands over the numbers of the files standing in it.
+Extend the default to keep the ownership check.
+
+A policy is checked per file, which cannot be paged in SQL. To keep a large library fast, a policy may also declare the query form of `view`:
 
 ```php
-app(Places::class)->counted(
-    fn (Media $file): int => Page::standingIn($file)->count(),
-    fn (Media $file): Collection => Page::standingIn($file)->get(),
-    anywhere: fn (): array => Page::everyFileStandingInOne(),
-);
-```
-
-A place that says nothing here is left out of that answer, and the files standing in it are counted
-among nobody's. The register knows what the project told it and nothing else.
-
-### A file standing in a text
-
-A picture put into a text by the editor is held there by its address, so no column leads to it and
-nothing counts it. A project says which of its texts can hold files, and the library takes care of
-the rest:
-
-```php
-app(Places::class)
-    ->standsInText(Article::class, 'body')
-    ->standsInText(PageTranslation::class, ['content', 'aside'], stands: fn (PageTranslation $telling): Page => $telling->page);
-```
-
-The library hangs a reading on the model itself: at the moment the record is saved the text is read
-and the files found in it are written down in a table of pairs, `mediator.texts_table`. Counting a
-place then costs a key of an index however far the texts of the project have grown, and reading every
-text of the project to answer one question never happens.
-
-A text lives in the telling of a page in one language while the record a person opens is the page
-itself, so `stands` says which record is named and counted; without it the record that was saved is
-the record that is named. A page told in two languages is one place and not two.
-
-Both the picture and the link are read, because a text holds a file either way, and a file is matched
-by the name the library gave it. A record thrown into the trash holds the pictures of its text as
-firmly as one standing on the site; a record gone for good lets go of them.
-
-A text changed past the model, by an import or by a statement written by hand, leaves the table
-saying what was true before. The way back is:
-
-```bash
-php artisan mediator:relink
-```
-
-The register is a singleton and is filled from the `boot()` of a provider of the project.
-
-## A model of your own
-
-A project that needs the record to know more than the library does puts its own model in the config
-and inherits the one of the package:
-
-```php
-// config/mediator.php
-'model' => App\Models\Media::class,
-```
-
-```php
-namespace App\Models;
-
-use Mediator\Models\Media as LibraryMedia;
-
-class Media extends LibraryMedia
+public function scopeView(User $user, Builder $query): void
 {
-    // relations, casts, whatever the project needs of it
+    $query->where('team_id', $user->team_id);
 }
 ```
 
-The library never names the model itself, it asks `Mediator::model()` and `Mediator::query()`.
+`scopeView` is trusted only when the same class declares `view` and `scopeView` (and `before`, if it has one). The two must agree. If you write your own `view` and do not pair it with a `scopeView` in the same class, the grid checks `view` on every file in scope, which is slow on a large library. `view` is always checked again on each rendered page.
 
-The record says what its row holds and nothing besides: the address of a file, the addresses of the
-sizes it is drawn to and the name a person reads are worked out when they are asked for and are not
-part of `toArray()`. A file on a private disk would otherwise be signed a new address every time a
-record was turned into an array, and a project handing files to an API of its own shapes them the way
-that API wants them anyway.
+`Gate::before` and `Gate::after` hooks, for example those of spatie/laravel-permission, are honoured: the grid still pages in SQL and checks `view` through the Gate on each page. A page can therefore come back with fewer files than a full page, and a count can include files a hook hides. A grant from a hook does not widen a `scopeView`: files outside the scope stay hidden.
 
-## What the project says about the records
+## Scope and filling hooks
 
-Two things a project may say about its own library, both from the `boot()` of a provider.
-
-### How much of it is shown
-
-The library is one wall for everything in the table, which is right for a site and wrong for a place
-where each account holds files of its own:
+For a multi-tenant app, limit which files a request sees and fill extra columns on new rows. Call these in a service provider or a middleware:
 
 ```php
-use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\UploadedFile;
 use Mediator\Mediator;
 
-Mediator::scope(fn (Builder $files) => $files->whereBelongsTo(Filament::getTenant()));
-```
+Mediator::scope(fn ($query) => $query->where('team_id', auth()->user()->team_id));
 
-Every wall of the library is narrowed the same way: the section, the field of a record and the button
-of the editor read it through one query, so a file outside the narrowing cannot be seen, opened,
-renamed, chosen or deleted from any of them.
-
-The narrowing is a way of showing and not a way of keeping. Three things stand outside it on purpose:
-the row a new file is written into, the record behind a signed thumbnail address, which is served
-without a session, and the reading of the texts of the project, which happens in console commands and
-queued jobs as readily as under somebody signed in. A project that has to keep one account out of the
-files of another writes that into its policy as well, which is what the library asks before it acts
-on a file.
-
-### What is written into a new row
-
-The library knows a file: the disk, the sides, the kind, the weight. Who it belongs to and where it
-came from are questions it cannot answer and a column of the project may insist on:
-
-```php
-Mediator::filling(fn (array $said, UploadedFile $file): array => [
-    'account_id' => auth()->user()?->account_id,
-    'source' => 'panel',
+Mediator::filling(fn (array $attributes, UploadedFile $file): array => [
+    'team_id' => auth()->user()->team_id,
 ]);
 ```
 
-What comes back is added to what the library said, so any of it can be answered differently as well.
-The same hook is asked when a new picture goes behind a record that already stands, because what a
-project says of a file is often read off the picture: the shape of a banner changes with the picture
-behind it.
+The scope applies to the library page, the picker and the editor. The filling hook runs when a file is stored and when it is replaced. Pass `null` to remove either hook. `Mediator::unscoped()` returns the library files without your scope.
 
-## Who may do what
-
-The package registers `Mediator\Policies\MediaPolicy` for the model, but only where the project has
-no policy of its own for it. Laravel finds `App\Policies\MediaPolicy` for `App\Models\Media` by
-itself, and where it does, the policy of the package stands aside. So a project that wants deletion
-kept to administrators writes that policy and registers nothing.
-
-The shipped policy lets any signed in user do everything. A policy of the project is asked:
-
-| Ability | Where |
-| --- | --- |
-| `viewAny` | the section in the sidebar, and the wall itself wherever it is not standing in a form |
-| `view` | every file the wall is about to open, walk to, rename, replace or delete |
-| `create` | anything dropped on the wall |
-| `update` | a name, an alt or a new picture behind a file |
-| `delete` | one file, and every single file of an armful before any of the armful goes |
-| `deleteAny` | whether the button that clears out the ticked files is offered at all |
-
-A wall standing in a form is left to the form: the person is already inside a record they were
-allowed to open, and the file they choose is written by that record and nowhere else.
-
-`delete` is asked of each file of an armful because `deleteAny` is a question about the person rather
-than about a file, and a project whose policy lets an editor clear out some files and not others
-would otherwise have that policy answered once for a whole armful. A refusal stops the armful before
-the first file of it goes.
-
-A policy that says nothing about `view` is a project that hides no file from anyone who reached the
-library, and the wall shows what its query gave it. A project that has to hide one is the project
-that writes a `view()`.
-
-## Configuration
+## Translations and views
 
 ```bash
-php artisan vendor:publish --tag=mediator-config
 php artisan vendor:publish --tag=mediator-translations
 php artisan vendor:publish --tag=mediator-views
 ```
 
-What the config decides:
+The language follows the app locale. Copy a language folder to add a new one. Published files go to `lang/vendor/mediator` and `resources/views/vendor/mediator`.
 
-| Key | What it is |
-| --- | --- |
-| `model`, `table` | the record of a file and the table it stands on |
-| `texts_table` | the table of the files standing inside texts |
-| `types` | every kind of file the library holds, and the extension each is written with |
-| `step`, `wall` | how many cards stand on the wall when it opens and are added at a time, and how many it holds at most |
-| `search` | whether the wall is searched by reading the table (`like`) or by asking the full-text index (`words`) |
-| `disk`, `directory`, `visibility` | where a new file is written; files are laid out in folders by year and month |
-| `ceilings` | how heavy a file may be, pictures held to a tenth of the rest |
-| `pictures` | the longest side a photograph is brought down to, the quality it is written with, and the kinds redrawn on the way in |
-| `thumbnails` | the path the drawn pictures are served under, the token that signs the addresses, the cache folder and the named sizes |
-| `private_for` | for how many minutes an address to a file written as private is good |
+## Updating
 
-The library takes the kinds named in `types` and no others: the kind is read out of the bytes of the
-file and the extension is written from that list, so a picture handed over as `page.html` cannot end
-up served as a page of the domain the panel is signed in to. A project adds the kinds it needs there
-and takes away the ones it wants kept out.
+Fixes within version 1 arrive with `composer update mark7651/filament-mediator`. Run `php artisan filament:assets` and `php artisan migrate` after an update if the release notes say so.
 
-`pictures.redraw` names the kinds redrawn on the way in. A kind left out of it is written to the disk
-as it arrived, byte for byte, and an empty list is a library that keeps every original: a studio
-handing photographs back to the people they belong to wants exactly that, and pays for it with the
-weight.
+## From version 0
 
-A project carrying files over from another library names that library's table in `table` and moves
-nothing.
-
-### The ceiling of Livewire
-
-Files arrive through Livewire, which has a ceiling of its own, and it is the lower of the two that
-decides. `mediator.ceilings.default` is a hundred megabytes, so the host project has to raise
-Livewire to match:
-
-```php
-// config/livewire.php
-'temporary_file_upload' => [
-    'rules' => ['required', 'file', 'max:102400'],
-],
-```
-
-The web server counts too: `upload_max_filesize` and `post_max_size` in PHP, `client_max_body_size`
-in nginx.
-
-## Thumbnails
-
-Pictures are redrawn by Glide through a route of this package, `mediator.thumbnail`. Every address
-carries a signature, so nobody outside can ask for a thousand sizes of one file and fill the disk
-with them. Set `MEDIATOR_THUMBNAIL_TOKEN` to sign them with a key of their own; without it the key of
-the application signs them.
-
-The address of the file itself stays what it always was. A picture on a page is served straight off
-its disk and never through this route: the redrawn sizes are for the panel.
-
-A file written as private is served under an address that lasts `mediator.private_for` minutes, and
-the addresses of the sizes it is drawn to carry the same hour, signed along with the measures. A
-thumbnail never outlives the file it was drawn from, which is the whole of what a private disk was
-asked for. The hour is not one of the measures a picture is drawn by, so two addresses that differ
-only in it are answered with the one picture already drawn.
-
-## Testing
-
-```bash
-composer install
-vendor/bin/pest
-```
-
-The bench is orchestra/testbench, which does not discover packages, so every provider the tests need
-is listed in `getPackageProviders()` of `tests/TestCase.php`. Livewire has to stand after Filament
-there.
+There is no upgrade path from 0.x. Version 1 uses spatie's `media` table and its own places table, drops Glide and its thumbnail route, and does not read the tables of version 0. Install it in a fresh project, or move your files by hand.
 
 ## License
 
