@@ -175,9 +175,7 @@ class MediaImagePlugin implements RichContentPlugin
         $mayLook = Gate::allows('viewAny', Mediator::model());
         $allowed = $mayLook ? array_map(fn (Media $file): int => (int) $file->getKey(), self::viewable(array_values(array_diff($seen, $placed)))) : [];
 
-        $changed = false;
-
-        $document = self::rewrite($document, function (array $attrs) use ($placed, $allowed, &$changed): ?array {
+        $document = self::rewrite($document, function (array $attrs) use ($placed, $allowed): ?array {
             if (! array_key_exists('mediaId', $attrs)) {
                 return $attrs;
             }
@@ -185,8 +183,6 @@ class MediaImagePlugin implements RichContentPlugin
             $id = self::identity($attrs);
 
             if ($id === null || ! self::claims((string) ($attrs['src'] ?? ''), self::file($id))) {
-                $changed = true;
-
                 return null;
             }
 
@@ -194,15 +190,10 @@ class MediaImagePlugin implements RichContentPlugin
                 return $attrs;
             }
 
-            $changed = true;
             unset($attrs['mediaId']);
 
             return $attrs;
         });
-
-        if (! $changed) {
-            return $state;
-        }
 
         $tiptap = $editor->getTipTapEditor()->setContent($document);
 
@@ -211,15 +202,8 @@ class MediaImagePlugin implements RichContentPlugin
 
     public static function watches(RichEditor $editor, mixed $state): bool
     {
-        if (is_string($state)) {
-            $marked = str_contains($state, 'data-media-id') || str_contains($state, 'mediaId');
-        } elseif (is_array($state)) {
-            $marked = str_contains((string) json_encode($state), 'mediaId');
-        } else {
-            return false;
-        }
-
-        return $marked && collect($editor->getPlugins())->contains(fn (mixed $plugin): bool => $plugin instanceof self);
+        return (is_array($state) || (is_string($state) && trim($state) !== ''))
+            && collect($editor->getPlugins())->contains(fn (mixed $plugin): bool => $plugin instanceof self);
     }
 
     /**

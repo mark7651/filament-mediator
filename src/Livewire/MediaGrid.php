@@ -403,17 +403,19 @@ class MediaGrid extends Component
 
         if (Mediator::constrain($query)) {
             $total = (clone $query)->toBase()->getCountForPagination();
-            $wall = $query->skip($this->from)->take($this->shown)->get()
-                ->filter(fn (Media $file): bool => $this->mayBeSeen($file))->values();
+            $page = $query->skip($this->from)->take($this->shown)->get();
+            $taken = $page->count();
+            $wall = $page->filter(fn (Media $file): bool => $this->mayBeSeen($file))->values();
         } else {
             $all = $this->seen($query);
             $wall = $all->slice($this->from, $this->shown)->values();
             $total = $all->count();
+            $taken = $wall->count();
         }
 
-        $left = $wall->count() < $this->shown
+        $left = $taken < $this->shown
             ? 0
-            : max($total - $this->from - $wall->count(), 0);
+            : max($total - $this->from - $taken, 0);
         $growing = $this->shown < $this->ceiling();
         $open = $this->openId === null ? null : $this->file($this->openId);
         $placesOfOpen = $open === null ? [new Collection, 0] : $this->placesOf($open);

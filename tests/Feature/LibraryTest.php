@@ -656,3 +656,18 @@ it('walks past a file a policy that overrides only view hides', function () {
         ->call('next')
         ->assertSet('openId', $first->id);
 });
+
+it('pages a large library in the database while a Gate before hook is present and still hides what it denies', function () {
+    crowdedLibrary(500, [500]);
+
+    Gate::before(fn ($user, string $ability, array $arguments) => $ability === 'view' && ($arguments[0] ?? null) instanceof Media && $arguments[0]->name === 'secret' ? false : null);
+
+    $wall = null;
+    $hydrated = hydrations(function () use (&$wall) {
+        $wall = livewire(MediaGrid::class);
+    });
+
+    $wall->assertSee('file-499')->assertDontSee('secret')->assertDontSee('file-470');
+
+    expect($hydrated)->toBeLessThanOrEqual(30);
+});

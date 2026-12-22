@@ -316,3 +316,16 @@ it('cleans the text even when the form sets a mutator of its own', function () {
     expect((string) $article->refresh()->body)->not->toContain('elsewhere')->toContain('data-media-id="'.$a->id.'"')
         ->and($article->files('body')->pluck('id')->all())->toBe([$a->id]);
 });
+
+it('cleans a picture whose id attribute is written in upper case', function () {
+    $a = textPicture('a');
+    $b = textPicture('b');
+    $article = Article::query()->create();
+
+    livewire(ArticleForm::class, ['article' => $article])
+        ->fillForm(['body' => '<img SRC="/elsewhere/'.$b->id.'/x.jpg" DATA-MEDIA-ID="'.$b->id.'"><img src="'.$a->url.'" DATA-MEDIA-ID="'.$a->id.'">'])
+        ->call('save');
+
+    expect((string) $article->refresh()->body)->not->toContain('elsewhere')->not->toContain('DATA-MEDIA-ID')->toContain('data-media-id="'.$a->id.'"')
+        ->and($article->files('body')->pluck('id')->all())->toBe([$a->id]);
+});
