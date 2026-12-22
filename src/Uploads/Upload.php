@@ -116,6 +116,13 @@ class Upload
         return self::filled(self::ours($media->refresh()), $new);
     }
 
+    private static function scratch(): string
+    {
+        $directory = config('mediator.temporary_directory');
+
+        return is_string($directory) && is_dir($directory) ? $directory : sys_get_temp_dir();
+    }
+
     private static function disk(): string
     {
         return config()->string('mediator.disk');
@@ -163,7 +170,7 @@ class Upload
         }
 
         if (in_array($type, self::redrawable(), strict: true)) {
-            return self::withoutMetadata($path, $type, $extension);
+            return self::withoutMetadata($path, $type, $extension, $file->getClientOriginalName());
         }
 
         return [$path, $extension];
@@ -196,7 +203,7 @@ class Upload
             return [$path, $extension];
         }
 
-        $drawn = (string) tempnam(sys_get_temp_dir(), 'mediator');
+        $drawn = (string) tempnam(self::scratch(), 'mediator');
         @unlink($drawn);
         $drawn .= '.'.$target;
 
@@ -218,9 +225,9 @@ class Upload
     /**
      * @return array{0: string, 1: string}
      */
-    private static function withoutMetadata(string $original, string $type, string $extension): array
+    private static function withoutMetadata(string $original, string $type, string $extension, string $name): array
     {
-        $broken = fn (): ValidationException => ValidationException::withMessages(['file' => __('mediator::media.refused.broken', ['name' => basename($original)])]);
+        $broken = fn (): ValidationException => ValidationException::withMessages(['file' => __('mediator::media.refused.broken', ['name' => $name])]);
 
         try {
             [$path, $extension] = self::redrawn($original, $type, $extension);
@@ -252,7 +259,7 @@ class Upload
             return [$path, $extension];
         }
 
-        $cleaned = (string) tempnam(sys_get_temp_dir(), 'mediator');
+        $cleaned = (string) tempnam(self::scratch(), 'mediator');
         file_put_contents($cleaned, $clean);
 
         if ($path !== $original) {
@@ -291,7 +298,7 @@ class Upload
         $sanitizer->removeRemoteReferences(true);
 
         $clean = $sanitizer->sanitize((string) file_get_contents($path));
-        $cleaned = (string) tempnam(sys_get_temp_dir(), 'mediator');
+        $cleaned = (string) tempnam(self::scratch(), 'mediator');
 
         file_put_contents($cleaned, $clean === false ? '' : $clean);
 

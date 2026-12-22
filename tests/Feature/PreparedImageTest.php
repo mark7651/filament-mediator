@@ -10,7 +10,16 @@ use Mediator\Uploads\Upload;
 beforeEach(function () {
     Storage::fake('public');
 
+    $this->scratch = sys_get_temp_dir().'/mediator-test-'.bin2hex(random_bytes(6));
+    mkdir($this->scratch);
+
     config()->set('mediator.disk', 'public');
+    config()->set('mediator.temporary_directory', $this->scratch);
+});
+
+afterEach(function () {
+    array_map(unlink(...), glob($this->scratch.'/*') ?: []);
+    rmdir($this->scratch);
 });
 
 function drawnImage(string $kind, int $width, int $height, ?int $orientation = null): UploadedFile
@@ -44,7 +53,7 @@ function drawnImage(string $kind, int $width, int $height, ?int $orientation = n
 
 function leftovers(): array
 {
-    return glob(sys_get_temp_dir().'/mediator*') ?: [];
+    return glob(config()->string('mediator.temporary_directory').'/*') ?: [];
 }
 
 function bytesOnDisk(Media $media): string
@@ -351,4 +360,17 @@ it('keeps an ICC profile segment of a jpeg', function () {
     $bytes = twoScanJpeg($icc);
 
     expect(ImageMetadata::stripped($bytes, 'image/jpeg'))->toBe($bytes);
+});
+
+it('names the file the client sent when the image cannot be redrawn', function () {
+    config()->set('mediator.pictures.longest_side', 10);
+
+    $image = drawnImage('png', 40, 30);
+    $bytes = (string) file_get_contents($image->getRealPath());
+    file_put_contents($image->getRealPath(), substr($bytes, 0, 33).str_repeat("\x07", 60));
+
+    $message = refusedWith(fn () => Upload::store(new UploadedFile($image->getRealPath(), 'client-name.png', 'image/png', null, true)));
+
+    expect($message)->toBe(__('mediator::media.refused.broken', ['name' => 'client-name.png']))
+        ->and(leftovers())->toBe([]);
 });

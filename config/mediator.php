@@ -39,6 +39,8 @@ return [
 
     'directory' => 'media',
 
+    'temporary_directory' => null,
+
     'ceilings' => [
         'image' => 10 * 1024 * 1024,
         'default' => 100 * 1024 * 1024,
